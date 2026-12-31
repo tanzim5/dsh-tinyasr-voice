@@ -1,0 +1,144 @@
+import { writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const HF_REPO = 'TelegramMessenger/TinyASR'
+const HF_REVISION = '0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239'
+
+const [api, demoHtml] = await Promise.all([
+  fetch(`https://huggingface.co/api/models/${HF_REPO}/revision/${HF_REVISION}?blobs=true`).then((response) => {
+    if (!response.ok) throw new Error(`Hugging Face API: HTTP ${response.status}`)
+    return response.json()
+  }),
+  fetch('https://raw.githubusercontent.com/dkaraush/tinyasr/main/web/index.html').then((response) => {
+    if (!response.ok) throw new Error(`TinyASR web demo: HTTP ${response.status}`)
+    return response.text()
+  }),
+])
+
+const files = new Map(api.siblings.map((entry) => [entry.rfilename, entry]))
+const modelDefs = []
+const modelArray = demoHtml.slice(demoHtml.indexOf('const MODELS = ['), demoHtml.indexOf('];', demoHtml.indexOf('const MODELS = [')))
+const modelPattern = /\{\s*file:\s*"([^"]+)",\s*name:\s*"([^"]+)",\s*langs:\s*\[([^\]]*)\],\s*mb:\s*([\d.]+)/g
+for (const match of modelArray.matchAll(modelPattern)) {
+  modelDefs.push({
+    file: match[1],
+    name: match[2],
+    langs: [...match[3].matchAll(/"([^"]+)"/g)].map((item) => item[1]),
+    mb: Number(match[4]),
+  })
+}
+if (modelDefs.length < 30) throw new Error(`Only recovered ${modelDefs.length} model definitions from the upstream demo`)
+
+const languageNames = {}
+const namesStart = demoHtml.indexOf('const NAMES = {')
+const namesEnd = demoHtml.indexOf('};', namesStart)
+const namesText = demoHtml.slice(namesStart, namesEnd)
+for (const match of namesText.matchAll(/([A-Za-z0-9_-]+):\s*"((?:[^"\\]|\\.)*)"/g)) {
+  languageNames[match[1]] = JSON.parse(`"${match[2]}"`)
+}
+Object.assign(languageNames, {
+  'zh-Hans': 'Chinese (Simplified)',
+  'zh-Hant': 'Chinese (Traditional)',
+  'sr_latn': 'Serbian (Latin)',
+  'sr-Cyrl': 'Serbian (Cyrillic)',
+  'uz-Latn': 'Uzbek (Latin)',
+  'uz-Cyrl': 'Uzbek (Cyrillic)',
+  'uz-Latin-Russian': 'Uzbek (Mixed)',
+  'ja-Hira': 'Japanese (Hiragana)',
+  'ja-Kana': 'Japanese (Katakana)',
+  'hi-Deva': 'Hindi (Devanagari)',
+  'mr-Deva': 'Marathi (Devanagari)',
+  'ar-EG': 'Arabic (Egyptian)',
+  'ar-Levantine': 'Arabic (Levantine)',
+  'ar-Gulf': 'Arabic (Gulf)',
+  'ar-IQ': 'Arabic (Iraqi)',
+  'ar-MA': 'Arabic (Moroccan)',
+  'ar-DZ': 'Arabic (Algerian)',
+  'ar-TN': 'Arabic (Tunisian)',
+  'ar-LY': 'Arabic (Libyan)',
+  'ar-SD': 'Arabic (Sudanese)',
+  'ar-YE': 'Arabic (Yemeni)',
+  'ar-MR': 'Arabic (Mauritanian)',
+  'ko': 'Korean',
+  'vi': 'Vietnamese',
+  'nl': 'Dutch',
+  'sv': 'Swedish',
+  'no-Bokmål': 'Norwegian (Bokmål)',
+  'no-Nynorsk': 'Norwegian (Nynorsk)',
+  'da': 'Danish',
+  'is': 'Icelandic',
+  'af': 'Afrikaans',
+  'ja': 'Japanese',
+  'he': 'Hebrew',
+  'kk': 'Kazakh',
+  'ky': 'Kyrgyz',
+  'th': 'Thai',
+  'lo': 'Lao',
+  'my': 'Burmese',
+  'ku-Kurmanji': 'Kurdish (Kurmanji)',
+  'ku-Sorani': 'Kurdish (Sorani)',
+})
+
+const models = []
+const languageToModel = {}
+for (const definition of modelDefs) {
+  const remotePath = `models/${definition.file}.gz`
+  const info = files.get(remotePath)
+  if (!info?.lfs?.sha256) throw new Error(`No LFS metadata for ${remotePath}`)
+  const entry = {
+    id: definition.file.replace(/\.tzf$/, ''),
+    name: definition.name,
+    file: `${definition.file}.gz`,
+    bytes: info.size,
+    sha256: info.lfs.sha256,
+    mb: definition.mb,
+    languages: definition.langs,
+  }
+  models.push(entry)
+  for (const code of definition.langs) {
+    if (languageToModel[code] === undefined) languageToModel[code] = entry.id
+  }
+}
+
+const englishLanguageNames = new Intl.DisplayNames(['en'], { type: 'language' })
+for (const code of Object.keys(languageToModel)) {
+  if (languageNames[code]) continue
+  const base = code.split(/[-_]/)[0]
+  const label = englishLanguageNames.of(base)
+  languageNames[code] = label ? label[0].toUpperCase() + label.slice(1) : code
+}
+
+function artifact(remotePath, name) {
+  const info = files.get(remotePath)
+  if (!info?.lfs?.sha256) throw new Error(`No LFS metadata for ${remotePath}`)
+  return { name, file: name, bytes: info.size, sha256: info.lfs.sha256 }
+}
+
+const catalog = {
+  upstream: {
+    repository: 'https://github.com/dkaraush/tinyasr',
+    modelRepository: HF_REPO,
+    modelRevision: HF_REVISION,
+  },
+  origins: ['https://huggingface.co', 'https://hf-mirror.com'],
+  artifactPath: (origin, file) => `${origin}/${HF_REPO}/resolve/${HF_REVISION}/models/${file}`,
+  artifacts: {
+    vad: artifact('models/silero_vad.onnx.gz', 'silero_vad.onnx'),
+    paragraph: artifact('models/tinypar.tpar.gz', 'tinypar.tpar'),
+    tinylid: artifact('models/tinylid.bin.gz', 'tinylid.bin'),
+  },
+  models,
+  languageToModel,
+  languageNames,
+}
+
+// Bengali has a dedicated, smaller and newer pack in the same pinned revision.
+if (models.some((model) => model.id === 'bn')) languageToModel.bn = 'bn'
+
+const output = `// Generated by scripts/build-catalog.mjs from TelegramMessenger/TinyASR at ${HF_REVISION.slice(0, 12)}.\n`
+  + `// Do not edit by hand; run the script to refresh pins.\n`
+  + `export const CATALOG = ${JSON.stringify(catalog, null, 2)}\n`
+await writeFile(join(root, 'src', 'catalog.js'), output, 'utf8')
+console.log(`Wrote ${models.length} packs, ${Object.keys(languageToModel).length} languages, ${Object.keys(languageNames).length} names`)

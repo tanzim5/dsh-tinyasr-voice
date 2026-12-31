@@ -1,0 +1,68 @@
+{
+  "name": "@tanzim5/dsh-tinyasr-voice",
+  "version": "0.2.0",
+  "description": "Local, real-time multilingual TinyASR dictation for the DSH composer.",
+  "license": "MIT",
+  "author": "Tanzim",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tanzim5/dsh-tinyasr-voice"
+  },
+  "homepage": "https://github.com/tanzim5/dsh-tinyasr-voice#readme",
+  "bugs": {
+    "url": "https://github.com/tanzim5/dsh-tinyasr-voice/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "speech-to-text",
+    "tinyasr",
+    "dictation",
+    "multilingual",
+    "english",
+    "bangla",
+    "wasm",
+    "local"
+  ],
+  "icon": "./icon.svg",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src/catalog.js",
+    "src/downloads.js",
+    "src/recognizer.js",
+    "src/worker.js",
+    "vendor/tinyasr/tinyasr.wasm",
+    "vendor/tinyasr/tinyasr-relaxed.wasm",
+    "vendor/tinyasr/LICENSE",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-experimental-client-ui-voice-input"
+      ]
+    }
+  }
+}

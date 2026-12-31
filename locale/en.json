@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "TinyASR local voice",
+    "description": "Local, real-time multilingual TinyASR dictation in the message composer. Auto mode recognizes English, Bangla, and every other language pack already cached; pause about 1.5 seconds after a sentence to switch languages for the next one while keeping earlier sentences. Partial text streams to a live panel while you speak. Click the microphone to record; recording keeps running when you switch apps. Stop inserts the final editable transcript into the draft, and recording stops automatically at the 2:00 maximum. English, Bangla, TinyLID, Silero VAD and TinyPar are downloaded once from Hugging Face or HF-Mirror and SHA-256 verified. Only one model stays loaded, and the worker exits after 15 seconds idle to release its memory. Audio never leaves the machine. Turning the plugin off restores the built-in voice control."
+  }
+}

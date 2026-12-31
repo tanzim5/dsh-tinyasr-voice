@@ -1,0 +1,283 @@
+# TinyASR local voice for DeepSeek Harness
+
+Local, real-time dictation in the DSH message composer, backed by
+[TinyASR](https://github.com/dkaraush/tinyasr) and its official WebAssembly runtime. It replaces DSH's cloud-first
+composer microphone with:
+
+- **Real-time local streaming**: the microphone is resampled to 16 kHz mono float audio in an `AudioWorklet`,
+  streamed to the DSH Host in ~160 ms batches, and decoded incrementally by TinyASR's live session API. Partial
+  text appears in a floating live-transcript panel above the composer while you speak; Stop commits the final
+  transcript to the draft as one editable insertion. No audio leaves the machine.
+- **Multilingual Auto mode**: TinyLID (the spoken-language identifier included in TinyASR's WASM) chooses between
+  English (`en-ru-uk`), the dedicated Bengali pack (`bn`), and every other language whose model pack is already
+  cached. Pause for about **1.5 seconds** after a sentence and the next sentence starts with a fresh language
+  check: previous sentences are kept, and only the current sentence segment is replayed if its language changes.
+  Explicit language selection skips TinyLID and restricts recognition to that one pack.
+- **Recording that survives app switches**: DSH's stock control cancels capture on `window.blur` and when the page
+  becomes hidden. This control deliberately has no blur/visibility cancellation listener; switching to another
+  program does not stop the microphone or the live stream.
+- **Memory-conscious runtime**: relaxed-SIMD TinyASR runs in one Node `worker_threads` worker. Only one model is
+  loaded at a time; models are decompressed directly into WebAssembly memory (no second JS copy); the loaded
+  model and WASM heap are reclaimed by terminating the worker after 15 seconds idle (`idleTimeoutMs`). The
+  Bengali-specific pack is smaller than the multi-script Indic pack. The browser keeps only the current live
+  preview text, and the Host keeps audio only for the current sentence segment.
+- **Composer polish**: `AUTO`/`EN`/`BN` language chip, live detection confidence, 2:00 maximum with a final
+  10-second auto-stop countdown, visible readiness glyph, retryable download/catalog errors, wrapped error
+  messages, keyboard focus transfer across state changes, and all visible copy routed through DSH's client locale
+  service (`tinyasr-voice` namespace).
+
+## Requirements
+
+- DSH Desktop `0.4.0-rc.2` (declared as `^0.4.0-rc.2`).
+- The bundled `@deepseek-ai/dsh-experimental-voice-input-bundle` remains enabled. It supplies the
+  `speechToText` registry, the authenticated browser speech API, and the fallback microphone UI. This bundle
+  overrides the selected provider, shadows only its composer activity entry, and adds its own authenticated
+  loopback streaming routes.
+- Internet access on first use of auto mode, to download English (33.4 MiB), dedicated Bengali (34.2 MiB),
+  TinyLID (3.9 MiB), Silero VAD (1.9 MiB), and TinyPar (0.7 MiB) from Hugging Face or HF-Mirror. All are
+  SHA-256 checked and cached under `<DSH_HOME>/speech-to-text/tinyasr`; later runs are offline.
+- A microphone and microphone permission. Verified on Windows x64; the runtime is portable WebAssembly but other
+  platforms were not exercised.
+
+## Install
+
+DSH `0.4.0-rc.2` has no official central plugin store; Discover lists custom indexes that the user adds. This
+repository publishes a format-1 `index.json` at its root, pinned to an exact source commit:
+
+1. Open **Plugins** in DSH, enable **Custom plugin indexes** under **Experimental plugins**, and open **Discover**.
+2. Add this Git index URL: `git+https://github.com/tanzim5/dsh-tinyasr-voice.git`.
+3. Install **TinyASR local voice** from the listing, then refresh the DSH window if the old composer control is
+   still shown.
+
+The package name is `@tanzim5/dsh-tinyasr-voice`. Versions before 0.2.0 were local-only and not published.
+
+## Use
+
+1. In a chat, find the language chip + microphone at the left side of the composer tool row. The default chip is
+   **`AUTO`** for multilingual recognition across the cached packs.
+2. Click the **microphone**. Capture starts immediately; the first recording in auto mode shows preparation
+   progress and may download the missing packs/TinyLID. You can start speaking while the stream is starting: the
+   browser buffers chunks and sends them once the Host session is ready.
+3. Speak. The live-transcript panel above the composer updates as TinyASR commits/partial-decodes words. Switch to
+   another program if you need to; capture keeps running. The panel header shows the active language
+   (English/বাংলা) and TinyLID confidence.
+4. Return to DSH and click **Stop**. The Host finishes the session and inserts the final transcript into the
+   composer draft at the cursor where recording began. Review/edit it and send normally; the plugin never submits.
+5. To restrict recognition, click the **language chip**, choose **Auto (multilingual)**, English, বাংলা, or any
+   other TinyASR language, and click **Record**. The chip shows `AUTO`, `EN`, `BN`, etc.
+
+The live preview is not written into the draft until Stop; this keeps the draft stable and lets TinyASR's
+full-context second pass correct partial words. The final insertion is one undoable edit in the composer.
+
+Recording stops automatically at the DSH speech maximum of 2:00. The timer reads `elapsed / 2:00` and the status
+warns during the final ten seconds, even when another program has focus.
+
+### Pause-separated multilingual sentences
+
+Auto mode always uses the two pinned packs, English and Bangla, and automatically adds every other language whose
+model pack is already cached under `<DSH_HOME>/speech-to-text/tinyasr/models`. To cache another language, choose it
+once from the language menu and make a recording; its pack is downloaded and verified. On the next recording, Auto
+can recognize that language too.
+
+Speak a sentence, then leave about 1.5 seconds of silence before the next sentence. After that pause the finished
+sentence is finalized and its session, audio and recognition state are released; the next sentence begins with a
+fresh TinyLID check, so it may use a different model. Words from earlier sentences stay in the transcript. For
+example, an English sentence followed by 1.5 seconds of silence and then a Bangla sentence produces both sentences
+in order, with the Bangla one from the Bengali pack. The reverse works the same way.
+
+TinyASR recognizes one language per live session, not per word. Within an unusually long sentence, TinyLID also
+checks at about 1.5, 2.5, 5, 10 and 20 seconds of segment speech; a confident change restarts just that current
+segment in the new pack. Pausing after each sentence gives the most deterministic result. The pause threshold is
+the Host plugin's `segmentPauseMs` setting (default `1500`).
+
+## Languages and models
+
+The language menu lists Auto first, English next, then the remaining TinyASR language/script variants
+alphabetically by display name. The generated catalog in `src/catalog.js` currently has 37 packs covering the
+TinyASR demo language set. Examples:
+
+| Selected language | Model pack |
+| --- | --- |
+| English | `en-ru-uk` (also contains Russian/Ukrainian) |
+| বাংলা (Bengali) | dedicated `bn` (35.8 MB compressed, 34.2 MiB) |
+| Auto (multilingual) | TinyLID chooses among `en`, `bn`, and languages of all other cached packs; one model loaded at a time |
+| ગુજરાતી, ਪੰਜਾਬੀ, සිංහල, ଓଡ଼ିଆ, অসমীয়া | `gu-bn-pa-si-or-as` |
+| 中文 (Simplified / Traditional) | `zh` |
+| 日本語 (Standard / Hiragana / Katakana) | `ja` |
+| हिन्दी / मराठी / اردو | `hi-mr-ur` |
+
+TinyASR accepts exactly **one language per recognition session**. Auto mode uses TinyLID to pick the likeliest
+language from the pinned and cached candidates, then switches/replays the current segment when the answer is
+confident enough or at a pause boundary. The Indic/Bengali packs include inline English code-switching, so
+Banglish phrases are handled by the Bengali pack. There is no per-word language switch between arbitrary packs.
+`auto` in the DSH selection means this multilingual auto mode; explicit selection disables detection and pause
+segmentation.
+
+The runtime first loads `vendor/tinyasr/tinyasr-relaxed.wasm` (relaxed SIMD; substantially faster for TinyASR's
+INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rejects relaxed SIMD.
+
+## Streaming and memory details
+
+- **DSH speech Remote**: still implements `SpeechProvider`/`transcribe` for DSH's speech service. That whole-file
+  path now also supports `auto` by running TinyLID on the complete WAV and selecting the matching pack. The
+  composer itself uses the lower-latency streaming channel.
+- **Streaming transport**: four authenticated, same-origin loopback routes owned by this Host plugin:
+  `POST /tinyasr-voice/stream/start`, `/push?id=...`, `/finish?id=...`, and `/cancel?id=...`. Audio is posted as
+  binary little-endian float32 PCM chunks (16 kHz mono), ~10 KiB per 160 ms batch. Each session is owned by the
+  authenticated peer and expires automatically; request body size and total audio duration are bounded.
+- **TinyASR live session**: `tinyasr_session_new(..., clock, beam=1, low_cpu=1)` with `tinyasr_session_push`
+  events (`commit`, `partial`, `replace`). The real WASM monotonic clock lets TinyASR throttle full-context
+  re-decodes to keep up; streaming text is greedy and final/full-context passes use the configured beam.
+- **TinyLID and sentence segments**: `tinylid_detect` with Silero VAD runs on the current segment's speech at
+  about 1.5, 2.5, 5, 10 and 20 seconds of speech, again when a pause boundary is detected, and once at Stop. The
+  first confident detection confirms the language; a different language switches when the probability clears the
+  threshold and replays the kept current segment. After about `segmentPauseMs` (default 1500 ms) without word
+  activity, the segment is finalized, its words are moved to history, and its session and audio are released.
+  TinyLID then starts fresh for the next sentence. A final check at Stop can still relabel the last sentence.
+- **Model memory**: compressed model files are streamed from gzip directly into WebAssembly memory, avoiding a
+  full uncompressed JS buffer. One pack is kept in the worker; switching languages frees the previous model before
+  loading the next. WebAssembly linear memory keeps its high-water mark for the life of that worker, so a
+  switch's footprint is higher than the first model's. After the recording finishes and no jobs are pending, the
+  worker is terminated after `idleTimeoutMs` (default 15000 ms); the WASM heap and model memory are released. The
+  next recording reloads the pack from disk (~0.2–0.5 s locally). Set `idleTimeoutMs` in the plugin Host config
+  to trade memory for reload latency; set it to `0` to keep the worker until plugin disable.
+- **Audio retention**: in Auto mode the worker keeps only the **current sentence segment's** float32 chunks, for
+  TinyLID checks and language replay of that sentence. Earlier sentences keep words only. A segment that runs
+  the full 2:00 without a pause is the worst case (about 7.7 MB); normal sentences retain far less. Explicit
+  single-language mode keeps no audio copy at all. Audio is discarded when a segment or stream finishes or is
+  cancelled, and no recording is persisted to disk.
+
+Measured with the standalone Node probe (`node --expose-gc scripts/measure-memory.mjs`, Windows x64, an 11 s
+English sample followed by an English→Bangla recording with a 1.6 s pause):
+
+| Probe stage | Process RSS | WASM linear memory |
+| --- | ---: | ---: |
+| Process start | 50.0 MiB | — |
+| Cache checked, no worker yet | 65.8 MiB | — |
+| English stream finished | 227.5 MiB | 92.6 MiB |
+| English→Bangla stream finished (peak) | 283.2 MiB | 130.9 MiB |
+| After idle worker termination (probe used 1 s) | 63.8 MiB | released |
+
+These are measurements of that Node process, including its main thread and worker, not the complete DSH Desktop
+process RSS. The production idle timeout is 15 s. First-run model downloads total about 74 MiB compressed
+(English 33.4, dedicated Bangla 34.2, TinyLID 3.9, Silero VAD 1.9, TinyPar 0.7 MiB); each additional language
+pack is roughly 28–38 MiB.
+
+## Integration details
+
+The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.2.0). Its patch:
+
+1. overrides the `speech-to-text` selection to `defaultProvider: tinyasr-local`, language `auto`, and puts
+   `tinyasr-local` first in `autoOrder`;
+2. inserts the `speech-to-text-tinyasr` Host row with `dataRoot: dshHomePath('speech-to-text', 'tinyasr')`,
+   `pinnedLanguages: [en, bn]`, `autoDetect: true`, `segmentPauseMs: 1500`, and `idleTimeoutMs: 15000`.
+
+The Host provider registers id `tinyasr-local` and lists `auto` plus all supported language codes. It runs
+TinyASR's official WASM in a Node `worker_threads` worker; it does not invoke Python, a compiler, a cloud API, or
+DeepSeek's ASR endpoint. The client entry injects `remote`, `slots`, and `locale`, mounts the speech Remote,
+registers in `conversation.input.activity` at priority `-10` with locale namespace `tinyasr-voice`, and requests
+microphone PCM through `AudioContext` + an inline `AudioWorklet` resampler. The stock client plugin stays loaded
+so its Remote contribution remains available and removing this bundle restores the stock microphone and removes
+the streaming routes.
+
+## Privacy and network behavior
+
+- Microphone audio is processed in DSH's renderer; only the completed 16 kHz PCM stream is posted to the DSH Host
+  on loopback through the authenticated same-origin routes above.
+- The Host sends audio only to the local `tinyasr-local` worker. It makes no network request during recognition.
+- Network access happens only to download pinned model/TinyLID/VAD/TinyPar files from `huggingface.co` or
+  `hf-mirror.com`. Downloads use temporary files, exact size and SHA-256 verification, and atomic rename.
+- No recording is saved to disk and no audio is sent to DeepSeek or another cloud service.
+
+## Known limits
+
+- **Stopping requires returning to DSH.** There is no OS-wide global hotkey or background native helper, so you
+  cannot stop from another program. Capture and streaming continue while unfocused.
+- **Transcript lands on Stop.** The live preview is a panel, not live typing into the draft; the final text is
+  inserted into the DSH composer only and is not typed into other applications.
+- **Two-minute maximum.** DSH's speech limit is 120 seconds; recording stops and finishes automatically at 2:00
+  with a warning during the last ten seconds.
+- **One language per recognition session, segmented by pauses.** Auto mode does not switch per word or transcribe
+  two languages in parallel. It switches when TinyLID is confident or when a pause ends the current sentence; the
+  first second(s) of a sentence can be labeled with the previous language before a switch and replay. Earlier
+  sentences are preserved. For reliable sentence-by-sentence mixed-language dictation, leave about 1.5 seconds of
+  silence between languages.
+- **Auto includes cached packs automatically.** On first use it downloads the pinned English and Bangla packs even
+  if you only speak one of them; these two plus TinyLID make Auto offline afterwards. Other languages need to be
+  cached once by explicitly selecting and recording with them; there is no separate multilingual-pack checklist
+  in the UI yet.
+- Recognition runs locally; accuracy varies by language/script and audio quality. The language menu combines every
+  pack offered by the model repository; a row does not claim equal accuracy in every script or dialect. See the
+  upstream model card for benchmark details.
+
+## Verification performed
+
+- TinyASR WASM runtime version 10 loads; relaxed-SIMD single-thread sessions use the real WASM clock. On this
+  machine the final probe ran English streaming at 0.83× realtime, the short Bangla sample at 1.40×, longer
+  Bangla at 1.23×, and the two 15.79 s mixed-language recordings at 0.93× and 1.03×. TinyASR's real-time
+  throttling and machine load affect wall time; earlier runs were around 0.71–0.78× for English. Whole-file
+  beam-4 fallback inference is much faster than realtime.
+- TinyLID loaded (`79` output classes) and detected the English JFK clip as `en` (probability ~0.88) and the
+  synthetic Bengali sample as `bn` (~0.70 short, ~0.78 when repeated).
+- `node scripts/probe-streaming-provider.mjs` passed with auto mode: English final text exactly matched, Bangla
+  short and long recordings both produced `আমি বাংলায় কথা বলি আপনি কেমন আছেন।`, language switched to `bn`, and
+  both multilingual recordings passed — `JFK + 1.6 s silence + Bangla` emitted both sentences in order with the
+  final language `bn`, and `Bangla + 1.6 s silence + JFK` emitted both in order with the final language `en`;
+  each direction reset the session once. The worker was reclaimed after the configured idle timeout
+  (`workerRunning: false`, phase `standby`).
+- `node --expose-gc scripts/measure-memory.mjs` measured 227.5 MiB process RSS / 92.6 MiB WASM heap with English
+  active, 283.2 MiB RSS / 130.9 MiB WASM heap after the English→Bangla segment, and 63.8 MiB RSS after idle
+  worker termination (details in the memory table above).
+- `node scripts/probe-provider.mjs` (whole-file DSH provider path) still transcribes JFK exactly (~1.35 s
+  inference with relaxed SIMD) and `node scripts/probe-wasm.mjs` reproduces the raw WASM transcription.
+- The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all four flows: auto language chip and
+  streaming capture after blur/visibility changes, live panel text updates and final draft insertion with no WAV
+  upload, catalog spinner/error/Retry, preparation failure during recording with wrapped error + Retry + Host
+  cancel, visible 2:00/5-second timer and auto-stop warning, and repeated draft-conflict re-announcement.
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.2.0` installed in the desktop profile and the
+  composer activity slot active at priority `-10` with the stock entry inactive. The live client module graph
+  contained the renamed bundle, and its served browser bundle matched the local client bytes plus the loader's
+  source-map trailer; it contained `Auto (multilingual)` and the new factory id. An earlier authenticated client
+  probe received HTTP 200 from `/tinyasr-voice/stream/start` with `candidates: ["en", "bn"]` and HTTP 200 from
+  cancel; after the final recomposition an unauthenticated request to the same route is rejected with 401. A
+  live Host streaming probe transcribed JFK through the auto session exactly (detected `en`, probability ~0.88)
+  and the worker was reclaimed after the 15 s idle window (`workerRunning: false`, phase `standby`). The final
+  multilingual segmentation and memory behavior were then verified by the provider probes above using the same
+  cached model files. All temporary diagnostic endpoints and probe code were removed
+  (`/tinyasr-diagnostic` and `/tinyasr-client-graph` both return 404).
+- Live visual rendering and physical microphone/OS app-switch testing were not available in this session
+  (computer-use access was denied and no audio input device was supplied). Please confirm the rendered live
+  panel/toolbar and real microphone behavior once in DSH; the programmatic streaming and service tests above are
+  the automated evidence.
+
+## Development
+
+The installed plugin is a linked local directory, so Host edits take effect when DSH recomposes the row.
+Client-only edits reach an open DSH page through client-hmr; a page refresh is the fallback.
+
+```powershell
+# Refresh the pinned upstream language catalog and TinyLID/model metadata (network needed).
+node scripts/build-catalog.mjs
+
+# Rebuild the browser entry after editing src/client.template.js.
+node scripts/build-client.mjs
+
+# TinyASR WASM, provider, and streaming probes (use cached fixtures under .cache/).
+node scripts/probe-wasm.mjs
+node scripts/probe-provider.mjs
+node scripts/probe-streaming-provider.mjs
+node --expose-gc scripts/measure-memory.mjs
+
+# Client behavior/UX flow test (needs .cache/harness jsdom + React install).
+node scripts/dom-client-test.mjs
+```
+
+Runtime files are `index.js`, `client.js`, `src/{catalog,downloads,recognizer,worker}.js`,
+`vendor/tinyasr/{tinyasr.wasm,tinyasr-relaxed.wasm}`, the locale metadata, patch, and icon. The `.cache/`, test
+fixtures, and `scripts/` are development-only and are not exported by the package; the downloaded language models
+are never packaged.
+
+## Attribution
+
+TinyASR is Apache-2.0; its license is included at `vendor/tinyasr/LICENSE`. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for pinned upstream revisions and notices.

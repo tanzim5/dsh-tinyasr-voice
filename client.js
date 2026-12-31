@@ -1,0 +1,1413 @@
+window.__ModuleLoader__.load({
+  id: '@tanzim5/dsh-tinyasr-voice',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
+    const PROVIDER_ID = 'tinyasr-local'
+    const LANGUAGE_NAMES = {
+  "en": "English",
+  "ru": "Русский",
+  "uk": "Українська",
+  "es": "Español",
+  "it": "Italiano",
+  "pt": "Português",
+  "uz": "Oʻzbekcha",
+  "fa": "فارسی",
+  "km": "ខ្មែរ",
+  "ar": "العربية",
+  "id": "Bahasa Indonesia",
+  "ms": "Bahasa Melayu",
+  "fr": "Français",
+  "de": "Deutsch",
+  "zh": "中文",
+  "tr": "Türkçe",
+  "az": "Azərbaycan dili",
+  "hi": "हिन्दी",
+  "mr": "मराठी",
+  "ur": "اردو",
+  "pl": "Polski",
+  "cs": "Čeština",
+  "sk": "Slovenčina",
+  "bg": "Български",
+  "sr": "Српски",
+  "sr_latn": "Serbian (Latin)",
+  "hr": "Hrvatski",
+  "bs": "Bosanski",
+  "sl": "Slovenščina",
+  "mk": "Македонски",
+  "gu": "ગુજરાતી",
+  "bn": "বাংলা",
+  "pa": "ਪੰਜਾਬੀ",
+  "si": "සිංහල",
+  "or": "ଓଡ଼ିଆ",
+  "as": "অসমীয়া",
+  "ta": "தமிழ்",
+  "te": "తెలుగు",
+  "kn": "ಕನ್ನಡ",
+  "ml": "മലയാളം",
+  "hu": "Magyar",
+  "fi": "Suomi",
+  "et": "Eesti",
+  "ro": "Română",
+  "sq": "Shqip",
+  "el": "Ελληνικά",
+  "ka": "ქართული",
+  "hy": "Հայերեն",
+  "yue": "廣東話",
+  "lt": "Lietuvių",
+  "lv": "Latviešu",
+  "ku": "Kurdî",
+  "kmr": "Kurmancî",
+  "ckb": "کوردیی ناوەندی",
+  "tt": "Татарча",
+  "ba": "Башҡортса",
+  "mn": "Монгол",
+  "tg": "Тоҷикӣ",
+  "tk": "Türkmençe",
+  "am": "አማርኛ",
+  "be": "Беларуская",
+  "zh-Hans": "Chinese (Simplified)",
+  "zh-Hant": "Chinese (Traditional)",
+  "sr-Cyrl": "Serbian (Cyrillic)",
+  "uz-Latn": "Uzbek (Latin)",
+  "uz-Cyrl": "Uzbek (Cyrillic)",
+  "uz-Latin-Russian": "Uzbek (Mixed)",
+  "ja-Hira": "Japanese (Hiragana)",
+  "ja-Kana": "Japanese (Katakana)",
+  "hi-Deva": "Hindi (Devanagari)",
+  "mr-Deva": "Marathi (Devanagari)",
+  "ar-EG": "Arabic (Egyptian)",
+  "ar-Levantine": "Arabic (Levantine)",
+  "ar-Gulf": "Arabic (Gulf)",
+  "ar-IQ": "Arabic (Iraqi)",
+  "ar-MA": "Arabic (Moroccan)",
+  "ar-DZ": "Arabic (Algerian)",
+  "ar-TN": "Arabic (Tunisian)",
+  "ar-LY": "Arabic (Libyan)",
+  "ar-SD": "Arabic (Sudanese)",
+  "ar-YE": "Arabic (Yemeni)",
+  "ar-MR": "Arabic (Mauritanian)",
+  "ko": "Korean",
+  "vi": "Vietnamese",
+  "nl": "Dutch",
+  "sv": "Swedish",
+  "no-Bokmål": "Norwegian (Bokmål)",
+  "no-Nynorsk": "Norwegian (Nynorsk)",
+  "da": "Danish",
+  "is": "Icelandic",
+  "af": "Afrikaans",
+  "ja": "Japanese",
+  "he": "Hebrew",
+  "kk": "Kazakh",
+  "ky": "Kyrgyz",
+  "th": "Thai",
+  "lo": "Lao",
+  "my": "Burmese",
+  "ku-Kurmanji": "Kurdish (Kurmanji)",
+  "ku-Sorani": "Kurdish (Sorani)"
+}
+    const NS = 'tinyasr-voice'
+    const STRINGS = {
+      loadingCatalog: 'Loading TinyASR...',
+      catalogUnavailableAria: 'TinyASR unavailable. Click to retry.',
+      catalogUnavailableTitle: 'TinyASR is unavailable: {message}. Click to retry.',
+      retryCatalog: 'Retry',
+      languageButtonTitle: 'TinyASR language: {language}. {status} Click to change.',
+      languageButtonAria: 'Change TinyASR language. Currently {language}. {status}',
+      micTitle: 'Dictate locally with TinyASR. {status} It keeps recording when you switch apps.',
+      micAria: 'Dictate locally with TinyASR. {status}',
+      brand: 'TinyASR',
+      close: 'Close',
+      cancel: 'Cancel',
+      cancelRecordingAria: 'Cancel TinyASR recording',
+      closeLanguageAria: 'Close TinyASR language settings',
+      closeMessageAria: 'Close TinyASR message',
+      record: 'Record',
+      stop: 'Stop',
+      stopAria: 'Stop and transcribe',
+      stopTitle: 'Stop and transcribe locally',
+      insert: 'Insert',
+      recordAgain: 'Record again',
+      languageSelectAria: 'TinyASR recognition language',
+      languageLabel: 'Recognition language',
+      connecting: 'Connecting to TinyASR...',
+      checking: 'Checking TinyASR files...',
+      loading: 'Loading TinyASR...',
+      cancelling: 'Cancelling TinyASR setup...',
+      downloading: 'Downloading {resource}',
+      downloadingPercent: 'Downloading {resource} {percent}%',
+      setupFailed: 'TinyASR setup failed: {message}',
+      unprepared: 'Model downloads on first use',
+      cancelled: 'Setup cancelled',
+      ready: 'Ready on this device',
+      loaded: 'Loaded on this device',
+      requesting: 'Starting the microphone...',
+      listeningSwitch: 'Listening... you can switch apps',
+      listeningAutoStop: 'Listening... you can switch apps. Auto-stopping in {seconds}s',
+      listeningWithError: 'Listening... you can switch apps · {message}',
+      transcribingLocal: 'TinyASR is transcribing on this device...',
+      transcribingWithStatus: 'TinyASR: {status}',
+      timer: '{elapsed} / {maximum}',
+      timerTitle: 'Recording time {elapsed} of {maximum}. TinyASR stops automatically at the maximum.',
+      recordTooLong: 'The recording is too long for TinyASR. Try a shorter phrase.',
+      noSpeech: 'No speech recognized. Try speaking a little closer to the microphone.',
+      conflict: 'Your draft changed. The transcript is preserved — insert it at the current cursor.',
+      languageChangeFailed: 'Could not change language: {message}',
+      notRegistered: 'TinyASR is not registered. Enable "TinyASR local voice" in Plugins and try again.',
+      recordingUnavailable: 'Recording is not available in this window.',
+      permissionDenied: 'Microphone permission was denied. Allow microphone access and try again.',
+      deviceMissing: 'No microphone was found. Connect one and try again.',
+      microphoneInterrupted: 'The microphone stopped unexpectedly. Check that it is connected and try again.',
+      noAudio: 'No audio was captured. Try again.',
+      modelFallback: 'TinyASR model',
+      unknownError: 'unknown error',
+      requestFailed: 'TinyASR request failed',
+      catalogUnavailable: 'TinyASR is unavailable: {message}',
+      cancelStartingAria: 'Cancel starting TinyASR',
+      cancelTranscribingAria: 'Cancel TinyASR transcription',
+      languageAuto: 'Auto (multilingual)',
+      autoBadge: 'AUTO',
+      liveTranscript: 'Live transcript',
+      liveListening: 'Listening...',
+      liveTranscribing: 'Finishing on this device...',
+      livePanelAria: 'TinyASR live transcript',
+      streamFailed: 'TinyASR streaming request failed ({status})',
+      streamingUnsupported: 'Real-time streaming is unavailable in this window.',
+      microphoneNoSound: 'No sound was detected from the microphone. Check that it is not muted.',
+    }
+    const AUDIO_CONTEXT = window.AudioContext || window.webkitAudioContext
+
+    class RecordingError extends Error {
+      constructor(kind) {
+        super(kind)
+        this.kind = kind
+      }
+    }
+
+    function encodeWave(samples) {
+      const bytes = new Uint8Array(44 + samples.length * 2)
+      const view = new DataView(bytes.buffer)
+      const text = (at, value) => {
+        for (let index = 0; index < value.length; index++) bytes[at + index] = value.charCodeAt(index)
+      }
+      text(0, 'RIFF')
+      view.setUint32(4, bytes.length - 8, true)
+      text(8, 'WAVE')
+      text(12, 'fmt ')
+      view.setUint32(16, 16, true)
+      view.setUint16(20, 1, true)
+      view.setUint16(22, 1, true)
+      view.setUint32(24, 16000, true)
+      view.setUint32(28, 32000, true)
+      view.setUint16(32, 2, true)
+      view.setUint16(34, 16, true)
+      text(36, 'data')
+      view.setUint32(40, samples.length * 2, true)
+      for (let index = 0; index < samples.length; index++) {
+        const value = Math.max(-1, Math.min(1, samples[index]))
+        view.setInt16(44 + index * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true)
+      }
+      return bytes
+    }
+
+    function audioBase64(bytes) {
+      let text = ''
+      for (let index = 0; index < bytes.length; index += 8192) {
+        text += String.fromCharCode(...bytes.subarray(index, index + 8192))
+      }
+      return btoa(text)
+    }
+
+    class Recording {
+      constructor() {
+        this.lifetime = new AbortController()
+        this.disposal = undefined
+        this.stream = undefined
+        this.context = undefined
+        this.recorder = undefined
+        this.analyser = undefined
+        this.samples = new Float32Array(512)
+        this.chunks = []
+        this.active = false
+        this.raw = true
+        this.peak = 0
+        this.monitor = undefined
+        this.silenceTimer = undefined
+        this.restartPromise = undefined
+        this.onError = undefined
+      }
+
+      async open(raw) {
+        if (!navigator.mediaDevices || typeof MediaRecorder === 'undefined') throw new RecordingError('unavailable')
+        let stream
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: raw
+              ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+              : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+          })
+        } catch (error) {
+          if (error instanceof DOMException) {
+            if (error.name === 'NotAllowedError' || error.name === 'SecurityError') throw new RecordingError('permission')
+            if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') throw new RecordingError('deviceMissing')
+          }
+          throw error
+        }
+        if (this.lifetime.signal.aborted) {
+          stream.getTracks().forEach((track) => track.stop())
+          throw new RecordingError('cancelled')
+        }
+        this.stream = stream
+        this.raw = raw
+        this.peak = 0
+        this.attempt = new AbortController()
+        try {
+          this.context = new AUDIO_CONTEXT()
+          if (this.context.state === 'suspended') await this.context.resume().catch(() => undefined)
+          this.analyser = this.context.createAnalyser()
+          this.analyser.fftSize = this.samples.length
+          this.context.createMediaStreamSource(stream).connect(this.analyser)
+          for (const track of stream.getTracks()) {
+            track.addEventListener('ended', () => this.interrupted(), { signal: this.attempt.signal })
+          }
+          this.chunks = []
+          const recorder = new MediaRecorder(stream)
+          recorder.ondataavailable = (event) => {
+            if (this.recorder === recorder && !this.lifetime.signal.aborted && event.data.size > 0) this.chunks.push(event.data)
+          }
+          recorder.onerror = () => {
+            if (this.recorder === recorder) this.interrupted()
+          }
+          this.recorder = recorder
+          recorder.start()
+        } catch (error) {
+          await this.releaseMedia()
+          throw error
+        }
+      }
+
+      async start(onError) {
+        this.onError = onError
+        this.active = true
+        await this.open(true)
+        this.monitor = setInterval(() => this.samplePeak(), 150)
+        this.silenceTimer = setTimeout(() => {
+          if (this.active && this.raw && (this.peak || 0) < 0.001) {
+            this.restartPromise = (async () => {
+              try {
+                await this.releaseMedia()
+                if (!this.active || this.lifetime.signal.aborted) return
+                await this.open(false)
+              } catch {
+                this.interrupted()
+              }
+            })().finally(() => { this.restartPromise = undefined })
+          }
+        }, 2200)
+      }
+
+      samplePeak() {
+        if (!this.analyser || this.lifetime.signal.aborted) return
+        this.analyser.getFloatTimeDomainData(this.samples)
+        for (const sample of this.samples) this.peak = Math.max(this.peak, Math.abs(sample))
+      }
+
+      interrupted() {
+        if (this.lifetime.signal.aborted || !this.active) return
+        this.active = false
+        void this.releaseMedia()
+        try { this.onError?.(new RecordingError('interrupted')) } catch { /* component owns the feedback */ }
+      }
+
+      async releaseMedia() {
+        clearInterval(this.monitor)
+        clearTimeout(this.silenceTimer)
+        this.monitor = undefined
+        this.silenceTimer = undefined
+        this.attempt?.abort()
+        this.attempt = undefined
+        const recorder = this.recorder
+        this.recorder = undefined
+        if (recorder && recorder.state !== 'inactive') {
+          try { recorder.stop() } catch { /* already stopped */ }
+        }
+        this.stream?.getTracks().forEach((track) => track.stop())
+        this.stream = undefined
+        const context = this.context
+        this.context = undefined
+        this.analyser = undefined
+        this.chunks = []
+        if (context && context.state !== 'closed') await context.close().catch(() => undefined)
+      }
+
+      async stop(maxDurationSeconds) {
+        if (this.restartPromise) await this.restartPromise
+        const recorder = this.recorder
+        const context = this.context
+        if (!recorder || !context || recorder.state !== 'recording') {
+          await this.dispose()
+          throw new RecordingError('empty')
+        }
+        this.active = false
+        try {
+          const blob = await new Promise((resolve, reject) => {
+            recorder.onstop = () => resolve(new Blob(this.chunks, { type: recorder.mimeType || 'audio/webm' }))
+            recorder.onerror = () => reject(new RecordingError('empty'))
+            try { recorder.stop() } catch { reject(new RecordingError('empty')) }
+          })
+          if (this.lifetime.signal.aborted) throw new RecordingError('cancelled')
+          if (blob.size === 0) throw new RecordingError('empty')
+          const decoded = await context.decodeAudioData(await blob.arrayBuffer())
+          if (this.lifetime.signal.aborted) throw new RecordingError('cancelled')
+          const seconds = Math.max(0, Math.min(decoded.duration, maxDurationSeconds))
+          const offline = new OfflineAudioContext(1, Math.max(1, Math.floor(seconds * 16000)), 16000)
+          const source = offline.createBufferSource()
+          source.buffer = decoded
+          source.connect(offline.destination)
+          source.start()
+          const rendered = await offline.startRendering()
+          if (this.lifetime.signal.aborted) throw new RecordingError('cancelled')
+          return encodeWave(rendered.getChannelData(0))
+        } finally {
+          await this.dispose()
+        }
+      }
+
+      dispose() {
+        if (!this.disposal) {
+          this.disposal = (async () => {
+            this.active = false
+            this.lifetime.abort(new RecordingError('cancelled'))
+            await this.releaseMedia()
+          })()
+        }
+        return this.disposal
+      }
+    }
+
+    const WORKLET_SOURCE = `
+class TvCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.ratio = sampleRate / 16000
+    this.position = 0
+    this.previous = 0
+    this.previousOut = 0
+    this.pending = []
+  }
+  process(inputs) {
+    const channel = inputs[0] && inputs[0][0]
+    if (!channel) return true
+    const length = channel.length
+    const filtered = new Float32Array(length)
+    for (let i = 0; i < length; i++) {
+      const a = i > 0 ? channel[i - 1] : this.previous
+      const b = channel[i]
+      const c = i + 1 < length ? channel[i + 1] : channel[i]
+      filtered[i] = this.ratio >= 2 ? (a + b + c) / 3 : b
+    }
+    let position = this.position
+    while (position < length - 1) {
+      const index = Math.floor(position)
+      const fraction = position - index
+      const a = index < 0 ? this.previousOut : filtered[index]
+      this.pending.push(a + (filtered[index + 1] - a) * fraction)
+      position += this.ratio
+    }
+    this.position = position - length
+    this.previous = channel[length - 1]
+    this.previousOut = filtered[length - 1]
+    while (this.pending.length >= 640) {
+      const output = Float32Array.from(this.pending.slice(0, 640))
+      this.pending.splice(0, 640)
+      this.port.postMessage(output)
+    }
+    return true
+  }
+}
+registerProcessor('tinyasr-capture', TvCaptureProcessor)
+`
+
+    class StreamingCapture {
+      constructor() {
+        this.lifetime = new AbortController()
+        this.disposal = undefined
+        this.stream = undefined
+        this.context = undefined
+        this.source = undefined
+        this.node = undefined
+        this.sink = undefined
+        this.workletUrl = undefined
+        this.active = false
+        this.raw = true
+        this.peak = 0
+        this.heard = 0
+        this.restarting = false
+        this.onChunk = undefined
+        this.onError = undefined
+      }
+
+      async start(onChunk, onError) {
+        this.onChunk = onChunk
+        this.onError = onError
+        this.active = true
+        this.peak = 0
+        this.heard = 0
+        await this.open(true)
+      }
+
+      async open(raw) {
+        if (!navigator.mediaDevices || !AUDIO_CONTEXT) throw new RecordingError('unavailable')
+        let stream
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: raw
+              ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+              : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+          })
+        } catch (error) {
+          if (error instanceof DOMException) {
+            if (error.name === 'NotAllowedError' || error.name === 'SecurityError') throw new RecordingError('permission')
+            if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') throw new RecordingError('deviceMissing')
+          }
+          throw error
+        }
+        if (this.lifetime.signal.aborted) {
+          stream.getTracks().forEach((track) => track.stop())
+          throw new RecordingError('cancelled')
+        }
+        this.stream = stream
+        this.raw = raw
+        this.peak = 0
+        this.heard = 0
+        try {
+          const context = new AUDIO_CONTEXT()
+          this.context = context
+          if (context.state === 'suspended') await context.resume().catch(() => undefined)
+          if (!context.audioWorklet || typeof context.audioWorklet.addModule !== 'function' || typeof AudioWorkletNode !== 'function') {
+            throw new RecordingError('unavailable')
+          }
+          if (!this.workletUrl) {
+            this.workletUrl = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }))
+          }
+          await context.audioWorklet.addModule(this.workletUrl)
+          const source = context.createMediaStreamSource(stream)
+          const node = new AudioWorkletNode(context, 'tinyasr-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+          node.port.onmessage = (event) => {
+            if (this.active && !this.lifetime.signal.aborted && event.data instanceof Float32Array) this.emit(event.data)
+          }
+          const sink = context.createGain()
+          sink.gain.value = 0
+          source.connect(node)
+          node.connect(sink)
+          sink.connect(context.destination)
+          this.source = source
+          this.node = node
+          this.sink = sink
+          for (const track of stream.getTracks()) {
+            track.addEventListener('ended', () => this.interrupted(), { signal: this.lifetime.signal })
+          }
+        } catch (error) {
+          await this.releaseMedia()
+          throw error
+        }
+      }
+
+      emit(chunk) {
+        if (!this.active || this.lifetime.signal.aborted) return
+        for (const value of chunk) this.peak = Math.max(this.peak, Math.abs(value))
+        this.heard += chunk.length
+        if (this.raw && this.heard >= 2.2 * 16000 && this.peak < 0.001 && !this.restarting) {
+          this.restarting = true
+          this.restart().finally(() => { this.restarting = false })
+        }
+        this.onChunk?.(chunk)
+      }
+
+      async restart() {
+        const oldNode = this.node
+        const oldStream = this.stream
+        const oldContext = this.context
+        this.node = undefined
+        this.source = undefined
+        this.sink = undefined
+        this.stream = undefined
+        this.context = undefined
+        if (oldNode?.port) oldNode.port.onmessage = null
+        try { oldNode?.disconnect?.() } catch { /* already disconnected */ }
+        oldStream?.getTracks().forEach((track) => track.stop())
+        if (oldContext && oldContext.state !== 'closed') await oldContext.close().catch(() => undefined)
+        if (!this.active || this.lifetime.signal.aborted) return
+        try {
+          await this.open(false)
+        } catch {
+          this.interrupted()
+        }
+      }
+
+      interrupted() {
+        if (this.lifetime.signal.aborted || !this.active) return
+        this.active = false
+        void this.releaseMedia()
+        try { this.onError?.(new RecordingError('interrupted')) } catch { /* component owns the feedback */ }
+      }
+
+      async releaseMedia() {
+        this.active = false
+        const node = this.node
+        this.node = undefined
+        this.source = undefined
+        this.sink = undefined
+        if (node?.port) node.port.onmessage = null
+        try { node?.disconnect?.() } catch { /* already disconnected */ }
+        this.stream?.getTracks().forEach((track) => track.stop())
+        this.stream = undefined
+        const context = this.context
+        this.context = undefined
+        if (context && context.state !== 'closed') await context.close().catch(() => undefined)
+      }
+
+      async stop() {
+        this.active = false
+        await this.releaseMedia()
+      }
+
+      dispose() {
+        if (!this.disposal) {
+          this.disposal = (async () => {
+            this.active = false
+            this.lifetime.abort(new RecordingError('cancelled'))
+            await this.releaseMedia()
+            if (this.workletUrl) {
+              try { URL.revokeObjectURL(this.workletUrl) } catch { /* already revoked */ }
+              this.workletUrl = undefined
+            }
+          })()
+        }
+        return this.disposal
+      }
+    }
+
+    async function readStreamJson(response, t = fallbackTranslate) {
+      let data
+      try { data = await response.json() } catch { data = undefined }
+      if (!response.ok) {
+        throw new Error(data && typeof data.error === 'string' ? data.error : t('streamFailed', { status: response.status }))
+      }
+      return data
+    }
+
+    function cancelHostStream(id) {
+      if (!id) return
+      try {
+        void fetch(`/tinyasr-voice/stream/cancel?id=${encodeURIComponent(id)}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+        }).catch(() => undefined)
+      } catch { /* best-effort cleanup */ }
+    }
+
+    async function unwrapRemote(value, t = fallbackTranslate) {
+      const result = await value
+      if (result && typeof result === 'object' && Object.hasOwn(result, 'ok')) {
+        if (result.ok) return result.value
+        throw new Error(result.error?.message || t('requestFailed'))
+      }
+      return result
+    }
+
+    function errorText(error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+
+    function fallbackTranslate(key, params) {
+      const template = STRINGS[key] ?? key
+      if (!params) return template
+      return template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match)
+    }
+
+    function recordingError(error, t) {
+      if (error instanceof RecordingError) {
+        if (error.kind === 'permission') return t('permissionDenied')
+        if (error.kind === 'unavailable') return t('recordingUnavailable')
+        if (error.kind === 'deviceMissing') return t('deviceMissing')
+        if (error.kind === 'interrupted') return t('microphoneInterrupted')
+        if (error.kind === 'empty') return t('noAudio')
+      }
+      return errorText(error)
+    }
+
+    function languageBadge(code, t = fallbackTranslate) {
+      if (code === 'auto') return t('autoBadge')
+      const base = code.split(/[-_]/)[0]
+      return base.slice(0, 2).toUpperCase()
+    }
+
+    function formatTime(seconds) {
+      const minutes = Math.floor(seconds / 60)
+      return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+    }
+
+    function prepBusy(preparation) {
+      return preparation && ['checking', 'downloading', 'loading', 'waking', 'cancelling'].includes(preparation.phase)
+    }
+
+    function prepSummary(preparation, t) {
+      if (!preparation) return t('connecting')
+      if (preparation.phase === 'downloading') {
+        const percent = preparation.totalBytes
+          ? Math.max(0, Math.min(100, Math.round((preparation.completedBytes / preparation.totalBytes) * 100)))
+          : null
+        const resource = preparation.resource || t('modelFallback')
+        return percent === null
+          ? t('downloading', { resource })
+          : t('downloadingPercent', { resource, percent })
+      }
+      if (preparation.phase === 'checking') return t('checking')
+      if (preparation.phase === 'loading' || preparation.phase === 'waking') return t('loading')
+      if (preparation.phase === 'cancelling') return t('cancelling')
+      if (preparation.phase === 'failed') return t('setupFailed', { message: preparation.message || t('unknownError') })
+      if (preparation.phase === 'unprepared') return t('unprepared')
+      if (preparation.phase === 'cancelled') return t('cancelled')
+      if (preparation.phase === 'ready') return t('loaded')
+      if (preparation.phase === 'standby') return t('ready')
+      return ''
+    }
+
+    function MicIcon({ size = 18 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      },
+      h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
+      h('path', { d: 'M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8' }))
+    }
+
+    function CloseIcon() {
+      return h('svg', {
+        width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 2, strokeLinecap: 'round', 'aria-hidden': true,
+      }, h('path', { d: 'M6 6l12 12M18 6L6 18' }))
+    }
+
+    function StopIcon() {
+      return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', 'aria-hidden': true },
+        h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2, fill: 'currentColor' }))
+    }
+
+    function ChevronIcon() {
+      return h('svg', {
+        width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, h('path', { d: 'M6 9l6 6 6-6' }))
+    }
+
+    const CSS = `
+      .tv-idle { display: inline-flex; align-items: center; gap: 2px; position: relative; }
+      .tv-button { appearance: none; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); border-radius: 8px; min-width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; cursor: pointer; padding: 0 4px; font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+      .tv-button:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+      .tv-button:disabled { opacity: .45; cursor: default; }
+      .tv-button:focus-visible, .tv-icon-btn:focus-visible, .tv-primary-btn:focus-visible, .tv-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+      .tv-mic-anchor { position: relative; display: inline-flex; }
+      .tv-dot { position: absolute; right: 4px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--dsw-alias-bg-layer-1); box-sizing: content-box; pointer-events: none; }
+      .tv-dot-ready { background: var(--dsw-alias-state-success-primary); }
+      .tv-dot-wait { background: var(--dsw-alias-state-warn-primary); }
+      .tv-dot-error { background: var(--dsw-alias-state-error-primary); }
+      .tv-row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; flex-wrap: wrap; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
+      .tv-brand { font-size: 12px; font-weight: 600; letter-spacing: .01em; color: var(--dsw-alias-label-primary); }
+      .tv-icon-btn { appearance: none; border: 0; background: transparent; width: 28px; height: 28px; min-width: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--dsw-alias-label-secondary); cursor: pointer; padding: 0; }
+      .tv-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+      .tv-icon-btn:disabled { opacity: .45; cursor: default; }
+      .tv-primary-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); border-radius: 8px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+      .tv-primary-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); }
+      .tv-primary-btn:disabled { opacity: .45; cursor: default; }
+      .tv-stop-btn { background: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-bg-layer-1); }
+      .tv-stop-btn:hover:not(:disabled) { border-color: var(--dsw-alias-state-error-primary); filter: brightness(1.05); }
+      .tv-select { height: 28px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; padding: 0 6px; max-width: 190px; min-width: 92px; }
+      .tv-status { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+      .tv-status-error { color: var(--dsw-alias-state-error-primary); max-width: min(360px, 70vw); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+      .tv-retry { color: var(--dsw-alias-state-error-primary); padding: 0 8px; gap: 4px; }
+      .tv-glyph { font-size: 10px; font-weight: 700; line-height: 1; margin-left: 1px; }
+      .tv-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); animation: tv-pulse 1.2s ease-in-out infinite; flex: 0 0 auto; }
+      .tv-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); animation: tv-spin .8s linear infinite; flex: 0 0 auto; box-sizing: border-box; }
+      .tv-timer { font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
+      .tv-live-panel { position: fixed; z-index: 1000; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: 180px; overflow: hidden auto; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.5; }
+      .tv-live-head { display: flex; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 11px; margin-bottom: 4px; }
+      .tv-live-lang { color: var(--dsw-alias-brand-primary); font-weight: 600; text-align: right; }
+      .tv-live-body { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+      .tv-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      @keyframes tv-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+      @keyframes tv-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .tv-pulse, .tv-spinner { animation: none; } .tv-pulse { opacity: 1; } }
+    `
+
+    function TinyASRVoice({ inputActions, locked, onActiveChange, speech, t }) {
+      const tr = typeof t === 'function' ? t : fallbackTranslate
+      const [catalog, setCatalog] = useState(null)
+      const [catalogError, setCatalogError] = useState('')
+      const [phase, setPhase] = useState('idle')
+      const [message, setMessage] = useState('')
+      const [messageVersion, setMessageVersion] = useState(0)
+      const [pending, setPending] = useState('')
+      const [elapsed, setElapsed] = useState(0)
+      const [setupError, setSetupError] = useState('')
+      const [languageSaving, setLanguageSaving] = useState(false)
+      const [liveText, setLiveText] = useState('')
+      const [liveLanguage, setLiveLanguage] = useState('en')
+      const [liveProbability, setLiveProbability] = useState(0)
+      const activeRef = useRef(undefined)
+      const generation = useRef(0)
+      const finishRef = useRef(undefined)
+      const polling = useRef(false)
+      const aliveRef = useRef(true)
+      const previousPhase = useRef(phase)
+      const languageButtonRef = useRef(null)
+      const setupSelectRef = useRef(null)
+      const setupCloseRef = useRef(null)
+      const cancelButtonRef = useRef(null)
+      const micButtonRef = useRef(null)
+      const stopButtonRef = useRef(null)
+      const recordAgainButtonRef = useRef(null)
+      const livePanelRef = useRef(null)
+
+      const refreshCatalog = useCallback(async () => {
+        if (polling.current) return
+        polling.current = true
+        try {
+          const next = await unwrapRemote(speech.catalog(), tr)
+          if (aliveRef.current) {
+            setCatalog(next)
+            setCatalogError('')
+          }
+        } catch (error) {
+          if (aliveRef.current) setCatalogError(errorText(error))
+          // A later poll retries; an active recording stays alive through transport hiccups.
+        } finally {
+          polling.current = false
+        }
+      }, [speech, tr])
+
+      useEffect(() => {
+        aliveRef.current = true
+        void refreshCatalog()
+        const timer = setInterval(() => { void refreshCatalog() }, 700)
+        return () => {
+          aliveRef.current = false
+          clearInterval(timer)
+        }
+      }, [refreshCatalog])
+
+      const provider = catalog?.providers.find((item) => item.id === PROVIDER_ID)
+      const preparatory = provider?.preparation
+      const languages = useMemo(() => {
+        const codes = provider?.languages ?? []
+        const sorted = codes.filter((code) => code !== 'auto').slice().sort((left, right) => {
+          if (left === 'en') return -1
+          if (right === 'en') return 1
+          return (LANGUAGE_NAMES[left] || left).localeCompare(LANGUAGE_NAMES[right] || right)
+        })
+        return codes.includes('auto') ? ['auto', ...sorted] : sorted
+      }, [provider])
+      let currentLanguage = catalog?.selection?.language
+      if (!currentLanguage || !languages.includes(currentLanguage)) currentLanguage = languages.includes('auto') ? 'auto' : 'en'
+      const currentLabel = currentLanguage === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[currentLanguage] || currentLanguage)
+      const status = provider ? prepSummary(preparatory, tr) : tr('notRegistered')
+      const busyPreparing = prepBusy(preparatory)
+      const prepFailed = preparatory?.phase === 'failed'
+      const expanded = phase !== 'idle'
+      const maxDurationSeconds = catalog?.maxDurationSeconds || 120
+      const remainingSeconds = Math.max(0, maxDurationSeconds - elapsed)
+
+      useLayoutEffect(() => {
+        onActiveChange?.(expanded)
+      }, [expanded, onActiveChange])
+
+      useEffect(() => () => { onActiveChange?.(false) }, [onActiveChange])
+
+      useEffect(() => {
+        if (phase !== 'recording') {
+          setElapsed(0)
+          return undefined
+        }
+        const started = Date.now()
+        setElapsed(0)
+        const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250)
+        return () => clearInterval(timer)
+      }, [phase])
+
+      useEffect(() => {
+        const previous = previousPhase.current
+        previousPhase.current = phase
+        if (previous === phase) return
+        const focus = (ref) => {
+          const element = ref.current
+          if (!element || element.disabled) return false
+          element.focus()
+          return true
+        }
+        if (phase === 'setup') {
+          if (!focus(setupSelectRef) && !focus(setupCloseRef)) focus(languageButtonRef)
+        } else if (phase === 'recording') {
+          focus(stopButtonRef)
+        } else if (phase === 'requesting' || phase === 'transcribing') {
+          if (!focus(cancelButtonRef)) focus(stopButtonRef)
+        } else if (phase === 'feedback') {
+          if (!focus(recordAgainButtonRef)) focus(cancelButtonRef)
+        } else if (phase === 'idle') {
+          if (!focus(micButtonRef)) focus(languageButtonRef)
+        }
+      }, [phase, locked, catalog])
+
+      useEffect(() => {
+        const element = document.createElement('div')
+        element.className = 'tv-live-panel'
+        element.setAttribute('role', 'region')
+        element.setAttribute('aria-label', tr('livePanelAria'))
+        element.setAttribute('aria-live', 'off')
+        element.style.display = 'none'
+        document.body.appendChild(element)
+        livePanelRef.current = element
+        return () => {
+          livePanelRef.current = null
+          element.remove()
+        }
+      }, [tr])
+
+      useEffect(() => {
+        const element = livePanelRef.current
+        if (!element) return
+        const visible = phase === 'recording' || (phase === 'transcribing' && liveText.length > 0)
+        if (!visible) {
+          element.style.display = 'none'
+          return
+        }
+        const anchor = cancelButtonRef.current || micButtonRef.current
+        const rectangle = anchor?.getBoundingClientRect?.()
+        element.style.left = '50%'
+        element.style.transform = 'translateX(-50%)'
+        element.style.bottom = rectangle && rectangle.width > 0
+          ? `${Math.max(8, window.innerHeight - rectangle.top + 8)}px`
+          : '140px'
+        element.textContent = ''
+        const header = document.createElement('div')
+        header.className = 'tv-live-head'
+        const title = document.createElement('span')
+        title.textContent = tr('liveTranscript')
+        const language = document.createElement('span')
+        language.className = 'tv-live-lang'
+        const languageName = liveLanguage === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[liveLanguage] || liveLanguage)
+        language.textContent = liveProbability > 0
+          ? `${languageName} · ${Math.round(liveProbability * 100)}%`
+          : languageName
+        header.append(title, language)
+        const body = document.createElement('div')
+        body.className = 'tv-live-body'
+        body.textContent = liveText || (phase === 'transcribing' ? tr('liveTranscribing') : tr('liveListening'))
+        element.append(header, body)
+        element.style.display = 'block'
+      }, [phase, liveText, liveLanguage, liveProbability, tr])
+
+      const cancel = useCallback(() => {
+        generation.current++
+        const active = activeRef.current
+        activeRef.current = undefined
+        if (active) {
+          clearTimeout(active.timer)
+          active.abort.abort()
+          void active.capture.dispose()
+          cancelHostStream(active.streamId)
+          active.streamId = undefined
+        }
+        setLiveText('')
+        setLiveProbability(0)
+        setPending('')
+        setMessage('')
+        setSetupError('')
+        setPhase('idle')
+      }, [])
+
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape' && (activeRef.current || phase === 'setup')) {
+            event.preventDefault()
+            cancel()
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => {
+          window.removeEventListener('keydown', onKeyDown)
+        }
+      }, [cancel, phase])
+
+      useEffect(() => () => {
+        generation.current++
+        const active = activeRef.current
+        activeRef.current = undefined
+        if (active) {
+          clearTimeout(active.timer)
+          active.abort.abort()
+          void active.capture.dispose()
+          cancelHostStream(active.streamId)
+          active.streamId = undefined
+        }
+      }, [])
+
+      function feedback(text) {
+        setPending('')
+        setMessage(text)
+        setMessageVersion((value) => value + 1)
+        setPhase('feedback')
+      }
+
+      function updateLive(text, language, probability) {
+        if (!aliveRef.current) return
+        setLiveText(text || '')
+        if (language) setLiveLanguage(language)
+        if (typeof probability === 'number' && Number.isFinite(probability)) setLiveProbability(probability)
+      }
+
+      function enqueueBatch(active, samples) {
+        if (!samples || samples.length === 0) return
+        active.sendQueue = active.sendQueue.then(async () => {
+          if (active.abort.signal.aborted || activeRef.current !== active) return
+          const response = await fetch(`/tinyasr-voice/stream/push?id=${encodeURIComponent(active.streamId)}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/octet-stream' },
+            body: samples.buffer,
+            credentials: 'same-origin',
+            signal: active.abort.signal,
+          })
+          const data = await readStreamJson(response, tr)
+          if (active.abort.signal.aborted || activeRef.current !== active) return
+          active.language = data.language || active.language
+          updateLive(data.text, data.language, data.probability)
+        }).catch((error) => {
+          if (active.abort.signal.aborted || activeRef.current !== active) return
+          void failActive(active, error)
+        })
+      }
+
+      function flushPendingAudio(active, force = false) {
+        if (active.pendingSamples === 0) return
+        if (!force && active.pendingSamples < 2560) return
+        let total = 0
+        for (const chunk of active.pendingChunks) total += chunk.length
+        const combined = new Float32Array(total)
+        let offset = 0
+        for (const chunk of active.pendingChunks) {
+          combined.set(chunk, offset)
+          offset += chunk.length
+        }
+        active.pendingChunks = []
+        active.pendingSamples = 0
+        if (active.streamId) enqueueBatch(active, combined)
+        else active.preReady.push(combined)
+      }
+
+      function flushPreReady(active) {
+        if (!active.streamId || active.preReady.length === 0) return
+        const chunks = active.preReady.splice(0)
+        let total = 0
+        for (const chunk of chunks) total += chunk.length
+        const all = new Float32Array(total)
+        let offset = 0
+        for (const chunk of chunks) {
+          all.set(chunk, offset)
+          offset += chunk.length
+        }
+        for (let at = 0; at < all.length; at += 64000) {
+          enqueueBatch(active, all.slice(at, Math.min(at + 64000, all.length)))
+        }
+      }
+
+      function handleChunk(active, chunk) {
+        if (activeRef.current !== active || active.abort.signal.aborted) return
+        active.pendingChunks.push(chunk)
+        active.pendingSamples += chunk.length
+        if (active.pendingSamples >= 2560) flushPendingAudio(active, true)
+      }
+
+      async function failActive(active, error) {
+        if (activeRef.current !== active || active.abort.signal.aborted) return
+        activeRef.current = undefined
+        clearTimeout(active.timer)
+        active.abort.abort()
+        await active.capture.dispose()
+        cancelHostStream(active.streamId)
+        active.streamId = undefined
+        if (active.generation === generation.current) feedback(recordingError(error, tr))
+      }
+
+      function openStream(active) {
+        active.streamReady = (async () => {
+          try {
+            const response = await fetch('/tinyasr-voice/stream/start', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ maxDurationSeconds: active.maxDurationSeconds }),
+              credentials: 'same-origin',
+              signal: active.abort.signal,
+            })
+            const data = await readStreamJson(response, tr)
+            if (active.abort.signal.aborted || activeRef.current !== active) {
+              cancelHostStream(data?.id)
+              return data
+            }
+            active.streamId = data.id
+            active.language = data.language || active.language
+            setLiveLanguage(active.language)
+            flushPreReady(active)
+            return data
+          } catch (error) {
+            if (!active.abort.signal.aborted && activeRef.current === active) {
+              active.streamError = error
+              void failActive(active, error)
+            }
+            return undefined
+          }
+        })()
+      }
+
+      async function start() {
+        if (!catalog || locked || activeRef.current) return
+        const tinyasr = catalog.providers.find((item) => item.id === PROVIDER_ID)
+        if (!tinyasr) {
+          feedback(tr('notRegistered'))
+          return
+        }
+        const active = {
+          capture: new StreamingCapture(),
+          abort: new AbortController(),
+          span: inputActions.captureInsertion(),
+          language: currentLanguage,
+          maxDurationSeconds: catalog.maxDurationSeconds || 120,
+          timer: undefined,
+          generation: ++generation.current,
+          finishing: false,
+          streamId: undefined,
+          streamReady: undefined,
+          streamError: undefined,
+          pendingChunks: [],
+          pendingSamples: 0,
+          preReady: [],
+          sendQueue: Promise.resolve(),
+        }
+        activeRef.current = active
+        setPending('')
+        setMessage('')
+        setSetupError('')
+        setLiveText('')
+        setLiveLanguage(currentLanguage)
+        setLiveProbability(0)
+        setPhase('requesting')
+        // Always ask the provider to re-check the selected language as capture starts:
+        // auto mode refreshes both pinned packs and TinyLID; explicit mode refreshes its pack.
+        try { void unwrapRemote(speech.prepare(PROVIDER_ID), tr).catch(() => undefined) } catch { /* the stream handshake reports errors */ }
+        openStream(active)
+        try {
+          await active.capture.start(
+            (chunk) => handleChunk(active, chunk),
+            (error) => { void failActive(active, error) },
+          )
+          if (activeRef.current !== active || active.generation !== generation.current) {
+            await active.capture.dispose()
+            return
+          }
+          setPhase('recording')
+          active.timer = setTimeout(() => {
+            if (activeRef.current === active) void finishRef.current?.()
+          }, Math.max(1, active.maxDurationSeconds) * 1000)
+        } catch (error) {
+          await active.capture.dispose()
+          active.abort.abort()
+          cancelHostStream(active.streamId)
+          active.streamId = undefined
+          if (activeRef.current === active) activeRef.current = undefined
+          if (active.generation === generation.current) feedback(recordingError(error, tr))
+        }
+      }
+
+      async function finish() {
+        const active = activeRef.current
+        if (!active || active.generation !== generation.current) return
+        if (phase !== 'recording') return
+        if (active.finishing) return
+        active.finishing = true
+        clearTimeout(active.timer)
+        setPhase('transcribing')
+        try {
+          await active.capture.stop()
+          if (activeRef.current !== active || active.generation !== generation.current) return
+          flushPendingAudio(active, true)
+          await active.streamReady
+          if (active.streamError) throw active.streamError
+          flushPreReady(active)
+          await active.sendQueue
+          if (activeRef.current !== active || active.generation !== generation.current) return
+          if (!active.streamId) throw new Error(tr('streamFailed', { status: 500 }))
+          const response = await fetch(`/tinyasr-voice/stream/finish?id=${encodeURIComponent(active.streamId)}`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            signal: active.abort.signal,
+          })
+          const result = await readStreamJson(response, tr)
+          if (activeRef.current !== active || active.generation !== generation.current) return
+          const text = (result?.text || '').trim()
+          if (!text) {
+            feedback(tr('noSpeech'))
+            return
+          }
+          if (result?.language) setLiveLanguage(result.language)
+          if (!inputActions.insertText(text, active.span)) {
+            setPending(text)
+            setMessage(tr('conflict'))
+            setMessageVersion((value) => value + 1)
+            setPhase('feedback')
+            return
+          }
+          setPending('')
+          setMessage('')
+          setPhase('idle')
+        } catch (error) {
+          cancelHostStream(active.streamId)
+          active.streamId = undefined
+          if (activeRef.current === active && active.generation === generation.current) feedback(errorText(error))
+        } finally {
+          if (activeRef.current === active) {
+            activeRef.current = undefined
+            void active.capture.dispose()
+            setLiveText('')
+          }
+        }
+      }
+
+      finishRef.current = finish
+
+      async function changeLanguage(event) {
+        const next = event.target.value
+        setSetupError('')
+        setLanguageSaving(true)
+        try {
+          await unwrapRemote(speech.configure({ providerId: PROVIDER_ID, language: next }), tr)
+          await refreshCatalog()
+        } catch (error) {
+          setSetupError(tr('languageChangeFailed', { message: errorText(error) }))
+        } finally {
+          setLanguageSaving(false)
+        }
+      }
+
+      async function retryPrepare() {
+        try {
+          await unwrapRemote(speech.prepare(PROVIDER_ID), tr)
+        } catch {
+          // The provider publishes a preparation failure through its state.
+        }
+        await refreshCatalog()
+      }
+
+      function insertPending() {
+        if (inputActions.insertText(pending, inputActions.captureInsertion())) {
+          setPending('')
+          setMessage('')
+          setPhase('idle')
+          return
+        }
+        setMessage(tr('conflict'))
+        setMessageVersion((value) => value + 1)
+      }
+
+      const providerDot = preparatory?.phase === 'ready' || preparatory?.phase === 'standby'
+        ? 'tv-dot-ready'
+        : preparatory?.phase === 'failed' ? 'tv-dot-error' : 'tv-dot-wait'
+      const statusGlyph = !provider || preparatory?.phase === 'failed'
+        ? '!'
+        : preparatory?.phase === 'ready' || preparatory?.phase === 'standby'
+          ? '✓'
+          : preparatory?.phase === 'unprepared'
+            ? '↓'
+            : preparatory?.phase === 'cancelled'
+              ? '↻'
+              : '…'
+
+      if (!catalog) {
+        return h(React.Fragment, null,
+          h('style', null, CSS),
+          h('div', { className: 'tv-idle', 'data-tinyasr-phase': 'idle' },
+            catalogError
+              ? h('button', {
+                  type: 'button',
+                  className: 'tv-button tv-retry',
+                  'aria-label': tr('catalogUnavailableAria'),
+                  title: tr('catalogUnavailableTitle', { message: catalogError }),
+                  onClick: () => { void refreshCatalog() },
+                }, h('span', { 'aria-hidden': true }, '!'), h('span', null, tr('retryCatalog')))
+              : h('button', {
+                  type: 'button',
+                  className: 'tv-button',
+                  'aria-label': tr('loadingCatalog'),
+                  title: tr('loadingCatalog'),
+                  disabled: true,
+                }, h('span', { className: 'tv-spinner', 'aria-hidden': true }))))
+      }
+
+      if (phase === 'idle') {
+        return h(React.Fragment, null,
+          h('style', null, CSS),
+          h('div', { className: 'tv-idle' },
+            h('button', {
+              type: 'button',
+              className: 'tv-button',
+              ref: languageButtonRef,
+              title: tr('languageButtonTitle', { language: currentLabel, status }),
+              'aria-label': tr('languageButtonAria', { language: currentLabel, status }),
+              disabled: locked || !provider,
+              onClick: () => { setSetupError(''); setMessage(''); setPending(''); setPhase('setup') },
+            },
+            h('span', null, languageBadge(currentLanguage, tr)),
+            h('span', { className: 'tv-glyph', 'aria-hidden': true }, statusGlyph),
+            h(ChevronIcon)),
+            h('span', { className: 'tv-mic-anchor' },
+              h('button', {
+                type: 'button',
+                className: 'tv-button',
+                ref: micButtonRef,
+                title: tr('micTitle', { status }),
+                'aria-label': tr('micAria', { status }),
+                disabled: locked,
+                onClick: () => { void start() },
+              }, h(MicIcon)),
+              h('span', { className: `tv-dot ${providerDot}`, 'aria-hidden': true }))))
+      }
+
+      if (phase === 'setup') {
+        return h(React.Fragment, null,
+          h('style', null, CSS),
+          h('div', { className: 'tv-row', 'data-tinyasr-phase': 'setup' },
+            h('button', { type: 'button', className: 'tv-icon-btn', ref: setupCloseRef, 'aria-label': tr('closeLanguageAria'), title: tr('close'), onClick: cancel }, h(CloseIcon)),
+            h('span', { className: 'tv-brand' }, tr('brand')),
+            h('label', null,
+              h('span', { className: 'tv-sr-only' }, tr('languageLabel')),
+              h('select', {
+                className: 'tv-select',
+                ref: setupSelectRef,
+                'aria-label': tr('languageSelectAria'),
+                value: currentLanguage,
+                disabled: languageSaving || locked,
+                onChange: (event) => { void changeLanguage(event) },
+              }, languages.map((code) => h('option', { key: code, value: code }, code === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[code] || code))))),
+            h('span', {
+              className: `tv-status${preparatory?.phase === 'failed' || setupError ? ' tv-status-error' : ''}`,
+              title: setupError || status,
+              role: 'status',
+              'aria-live': preparatory?.phase === 'downloading' ? 'off' : 'polite',
+            }, setupError || status),
+            h('button', {
+              type: 'button',
+              className: 'tv-primary-btn',
+              disabled: locked || languageSaving,
+              onClick: () => { void start() },
+            }, h(MicIcon, { size: 14 }), tr('record'))))
+      }
+
+      const statusText = phase === 'requesting'
+        ? tr('requesting')
+        : phase === 'recording'
+          ? (prepFailed
+              ? tr('listeningWithError', { message: status })
+              : remainingSeconds > 0 && remainingSeconds <= 10
+                ? tr('listeningAutoStop', { seconds: remainingSeconds })
+                : `${tr('listeningSwitch')}${busyPreparing ? ` · ${status}` : ''}`)
+          : phase === 'transcribing'
+            ? (busyPreparing || prepFailed ? tr('transcribingWithStatus', { status }) : tr('transcribingLocal'))
+            : message
+      const statusError = phase === 'feedback' || prepFailed
+      const cancelAria = phase === 'feedback'
+        ? tr('closeMessageAria')
+        : phase === 'requesting'
+          ? tr('cancelStartingAria')
+          : phase === 'transcribing'
+            ? tr('cancelTranscribingAria')
+            : tr('cancelRecordingAria')
+
+      return h(React.Fragment, null,
+        h('style', null, CSS),
+        h('div', { className: 'tv-row', 'data-tinyasr-phase': phase },
+          h('button', {
+            type: 'button',
+            className: 'tv-icon-btn',
+            ref: cancelButtonRef,
+            'aria-label': cancelAria,
+            title: phase === 'feedback' ? tr('close') : tr('cancel'),
+            onClick: cancel,
+          }, h(CloseIcon)),
+          phase === 'recording' ? h('span', { className: 'tv-pulse', 'aria-hidden': true }) : null,
+          phase === 'transcribing' || phase === 'requesting' ? h('span', { className: 'tv-spinner', 'aria-hidden': true }) : null,
+          h('span', {
+            className: `tv-status${statusError ? ' tv-status-error' : ''}`,
+            title: statusText,
+            role: 'status',
+            'aria-live': phase === 'recording' && !prepFailed && remainingSeconds > 10 ? 'off' : phase === 'transcribing' ? 'off' : 'polite',
+            'aria-atomic': true,
+            key: phase === 'feedback' ? `status-${messageVersion}` : undefined,
+          }, statusText),
+          phase === 'recording'
+            ? h('span', {
+                className: 'tv-timer',
+                title: tr('timerTitle', { elapsed: formatTime(elapsed), maximum: formatTime(maxDurationSeconds) }),
+              }, tr('timer', { elapsed: formatTime(elapsed), maximum: formatTime(maxDurationSeconds) }))
+            : null,
+          phase === 'recording'
+            ? h('button', {
+                type: 'button',
+                className: 'tv-primary-btn tv-stop-btn',
+                ref: stopButtonRef,
+                'aria-label': tr('stopAria'),
+                title: tr('stopTitle'),
+                onClick: () => { void finishRef.current?.() },
+              }, h(StopIcon), tr('stop'))
+            : null,
+          phase === 'recording' && prepFailed
+            ? h('button', {
+                type: 'button',
+                className: 'tv-primary-btn',
+                onClick: () => { void retryPrepare() },
+              }, tr('retryCatalog'))
+            : null,
+          phase === 'feedback' && pending
+            ? h('button', { type: 'button', className: 'tv-primary-btn', onClick: insertPending }, tr('insert'))
+            : null,
+          phase === 'feedback'
+            ? h('button', {
+                type: 'button',
+                className: 'tv-icon-btn',
+                ref: recordAgainButtonRef,
+                'aria-label': tr('recordAgain'),
+                title: tr('recordAgain'),
+                disabled: locked || !catalog,
+                onClick: () => { void start() },
+              }, h(MicIcon))
+            : null))
+    }
+
+    return {
+      inject: ['remote', 'slots', 'locale'],
+      apply(ctx) {
+        ctx.inject(['remote', 'remote:speech', 'slots', 'locale'], (scope) => {
+          scope.effect(() => scope.locale.register(NS, 'en', STRINGS))
+          const speech = scope.remote.speech
+          scope.slots.inject('conversation.input.activity', () => scope.slots.register({
+            name: 'conversation.input.activity',
+            priority: -10,
+            locale: NS,
+            inject: () => ({ speech }),
+          }, TinyASRVoice))
+        })
+      },
+    }
+  },
+})

@@ -1,0 +1,21 @@
+- id: speech-to-text
+  config:
+    defaultProvider: tinyasr-local
+    autoOrder:
+      - tinyasr-local
+      - sensevoice-local
+      - deepseek-asr
+    language: auto
+- insert:
+    - id: speech-to-text-tinyasr
+      name: '@tanzim5/dsh-tinyasr-voice'
+      config:
+        providerId: tinyasr-local
+        dataRoot: !!js dshHomePath('speech-to-text', 'tinyasr')
+        language: en
+        pinnedLanguages:
+          - en
+          - bn
+        autoDetect: true
+        segmentPauseMs: 1500
+        idleTimeoutMs: 15000

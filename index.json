@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "title": "Tanzim's DSH plugins",
+  "description": "Local, privacy-friendly plugins for DeepSeek Harness.",
+  "metadata": {},
+  "plugins": [
+    {
+      "name": "@tanzim5/dsh-tinyasr-voice",
+      "title": "TinyASR local voice",
+      "description": "Local, real-time multilingual dictation in the DSH composer. Auto recognizes English, Bangla, and every other language pack already cached; pause about 1.5 seconds after a sentence to switch languages for the next one while keeping earlier sentences. Audio never leaves your machine.",
+      "icon": "https://raw.githubusercontent.com/tanzim5/dsh-tinyasr-voice/4add110a1475e4d3d0d4ca6670ade0b7035b0ec0/icon.svg",
+      "author": "Tanzim",
+      "homepage": "https://github.com/tanzim5/dsh-tinyasr-voice#readme",
+      "repository": {
+        "url": "https://github.com/tanzim5/dsh-tinyasr-voice"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "deepseek-harness",
+          "speech-to-text",
+          "tinyasr",
+          "dictation",
+          "multilingual",
+          "english",
+          "bangla",
+          "wasm",
+          "local"
+        ],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798740375,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/tanzim5/dsh-tinyasr-voice",
+            "commit": "4add110a1475e4d3d0d4ca6670ade0b7035b0ec0"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.2"
+          }
+        }
+      ]
+    }
+  ]
+}

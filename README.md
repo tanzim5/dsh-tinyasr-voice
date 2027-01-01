@@ -27,6 +27,12 @@ composer microphone with:
 - **Recording that survives app switches**: DSH's stock control cancels capture on `window.blur` and when the page
   becomes hidden. This control deliberately has no blur/visibility cancellation listener; switching to another
   program does not stop the microphone or the live stream.
+- **Audio-reactive recording indicator**: instead of only a blinking red dot, the recording row shows a compact
+  five-bar waveform whose height follows the live microphone level. Levels come from the RMS of each captured
+  PCM chunk, with fast attack and smooth decay. In **TinyASR settings → Recording indicator** you can choose
+  **Voice waveform** (default), **Pulse dot**, or **Hidden**. Reduced-motion preference replaces the wobble with a
+  steady level meter. The Stop button is a slim rounded pill with a compact red stop glyph, subtle tinted hover
+  and press feedback.
 - **Memory-conscious runtime**: relaxed-SIMD TinyASR runs in one Node `worker_threads` worker. Only one model is
   loaded at a time; models are decompressed directly into WebAssembly memory (no second JS copy); the loaded
   model and WASM heap are reclaimed by terminating the worker after 15 seconds idle (`idleTimeoutMs`). The
@@ -34,8 +40,9 @@ composer microphone with:
   preview text, and the Host keeps audio only for the current sentence segment.
 - **Composer polish**: `AUTO`/`EN`/`BN` language chip, live detection confidence, elapsed recording timer
   (no fixed maximum), visible readiness glyph, retryable download/catalog errors, wrapped error
-  messages, keyboard focus transfer across state changes, a settings panel for Auto languages, auto-finish and
-  shortcut guidance, and all visible copy routed through DSH's client locale service (`tinyasr-voice` namespace).
+  messages, keyboard focus transfer across state changes, a settings panel for Auto languages, auto-finish,
+  recording-indicator style and shortcut guidance, and all visible copy routed through DSH's client locale
+  service (`tinyasr-voice` namespace).
 
 ## Requirements
 
@@ -97,9 +104,10 @@ Auto mode uses the languages ticked in its settings panel. English and Bangla ar
 number of languages DSH supports. Selected packs that are not cached yet are downloaded, verified and cached
 under `<DSH_HOME>/speech-to-text/tinyasr/models` on the first recording that needs them. Untick a language to
 keep it out of Auto while retaining its cached files. The machine-wide defaults remain the Host's
-`pinnedLanguages` (English and Bangla in the bundled patch). The ticked list and the auto-finish timeout are
-saved through DSH's server-side storage service in the `tinyasr_voice` key-value unit (the JSON backend keeps it
-at `<DSH_HOME>/storages/tinyasr_voice.json`), not in browser-local storage and not in the profile patch.
+`pinnedLanguages` (English and Bangla in the bundled patch). The ticked list, the auto-finish timeout and the
+recording-indicator choice are saved through DSH's server-side storage service in the `tinyasr_voice` key-value
+unit (the JSON backend keeps it at `<DSH_HOME>/storages/tinyasr_voice.json`), not in browser-local storage and not
+in the profile patch.
 
 Speak a sentence, then leave about 1.5 seconds of silence before the next sentence. After that pause the finished
 sentence is finalized and its session, audio and recognition state are released; the next sentence begins with a
@@ -112,8 +120,8 @@ checks at about 1.5, 2.5, 5, 10 and 20 seconds of segment speech; a confident ch
 segment in the new pack. Pausing after each sentence gives the most deterministic result. The pause threshold is
 the Host plugin's `segmentPauseMs` setting (default `1500`). This is separate from **Auto-finish after silence**:
 the sentence pause switches language and continues listening; the auto-finish timer (default 6 s) stops the
-recording and inserts the transcript. The auto-finish value and the Auto language list are saved through the
-Host's DSH storage unit: changing them in TinyASR settings survives reloads and restarts
+recording and inserts the transcript. The auto-finish value, the Auto language list and the recording-indicator
+choice are saved through the Host's DSH storage unit: changing them in TinyASR settings survives reloads and restarts
 without editing the profile config. The keyboard-shortcut binding itself belongs to DSH's own shortcut service,
 which stores per-device overrides using DSH's normal keyboard-shortcut persistence.
 
@@ -154,11 +162,11 @@ INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rej
   authenticated peer and stays active until finish, cancel, or plugin disposal; there is no fixed recording
   duration or session expiry timer. Each chunk's request body is size-bounded.
   `/stream/start` accepts the Auto language selection, `GET /tinyasr-voice/preferences` supplies the current
-  Auto languages and auto-finish timeout, and `POST /tinyasr-voice/preferences` validates a patch and saves it
+  Auto languages, auto-finish timeout and recording indicator, and `POST /tinyasr-voice/preferences` validates a patch and saves it
   durably through DSH's server-side storage hub. The Host opens the `tinyasr_voice` key-value unit lazily (record
   `settings` in table `preferences`), prefers the `json` backend when registered, and serializes concurrent
-  read-modify-write saves. The bundle's `autoLanguages` and `autoFinishSeconds` Config fields supply first-run
-  defaults; saved preferences take precedence over them. The storage unit is closed when the plugin is removed.
+  read-modify-write saves. The bundle's `autoLanguages`, `autoFinishSeconds` and `recordingIndicator` Config
+  fields supply first-run defaults; saved preferences take precedence over them. The storage unit is closed when the plugin is removed.
   All routes require the same authenticated same-origin peer as the streaming routes.
 - **TinyASR live session**: `tinyasr_session_new(..., clock, beam=1, low_cpu=1)` with `tinyasr_session_push`
   events (`commit`, `partial`, `replace`). The real WASM monotonic clock lets TinyASR throttle full-context
@@ -200,13 +208,13 @@ pack is roughly 28–38 MiB.
 
 ## Integration details
 
-The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.5.0). Its patch:
+The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.6.0). Its patch:
 
 1. overrides the `speech-to-text` selection to `defaultProvider: tinyasr-local`, language `auto`, and puts
    `tinyasr-local` first in `autoOrder`;
 2. inserts the `speech-to-text-tinyasr` Host row with `dataRoot: dshHomePath('speech-to-text', 'tinyasr')`,
    `pinnedLanguages: [en, bn]`, `autoLanguages: [en, bn]`, `autoDetect: true`, `segmentPauseMs: 1500`,
-   `autoFinishSeconds: 6`, and `idleTimeoutMs: 15000`.
+   `autoFinishSeconds: 6`, `recordingIndicator: waveform`, and `idleTimeoutMs: 15000`.
 
 The Host provider registers id `tinyasr-local` and lists `auto` plus all supported language codes. It runs
 TinyASR's official WASM in a Node `worker_threads` worker; it does not invoke Python, a compiler, a cloud API, or
@@ -250,8 +258,8 @@ the streaming routes.
   sentences are preserved. For reliable sentence-by-sentence mixed-language dictation, leave about 1.5 seconds of
   silence between languages.
 - **Auto languages have no fixed count limit.** English and Bangla are selected by default even if you only speak
-  one of them; selected packs download on first use and Auto works offline afterwards. The Auto-finish value and
-  the ticked Auto languages are saved through DSH's Host storage service in the `tinyasr_voice` key-value unit
+  one of them; selected packs download on first use and Auto works offline afterwards. The Auto-finish value,
+  the ticked Auto languages and the recording-indicator choice are saved through DSH's Host storage service in the `tinyasr_voice` key-value unit
   (`<DSH_HOME>/storages/tinyasr_voice.json` with the JSON backend); they are not stored in browser local storage
   and are not written into the profile patch. If no key-value storage backend is mounted, the preferences routes
   report an explicit error and the client keeps its previous values. The keyboard-shortcut binding is owned by
@@ -282,19 +290,23 @@ the streaming routes.
   worker termination (details in the memory table above).
 - `node scripts/probe-provider.mjs` (whole-file DSH provider path) still transcribes JFK exactly (~1.35 s
   inference with relaxed SIMD) and `node scripts/probe-wasm.mjs` reproduces the raw WASM transcription.
-- The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all seven flows: auto language chip and
+- The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all eight flows: auto language chip and
   streaming capture after blur/visibility changes, live panel text updates and final draft insertion with no WAV
   upload, catalog spinner/error/Retry, preparation failure during recording with wrapped error + Retry + Host
   cancel, elapsed-only recording timer and recording continuing past a legacy `maxDurationSeconds: 1` catalog
   cap with no auto-stop warning or finish, repeated draft-conflict re-announcement, saving Auto-finish 5 s / off
   and the Auto-language ticks through `POST /tinyasr-voice/preferences`, a 2 s auto-finish that stopped, inserted,
   and returned to idle without a Stop click, and a registered `tinyasr.finish` command with no default binding
-  that finished and inserted while recording. The start request carried the selected Auto language list and no
-  `maxDurationSeconds`; first-run Auto-finish defaults to 6 s.
+  that finished and inserted while recording. A five-bar waveform is the default recording indicator and its bar
+  heights increase when louder PCM chunks arrive; the pulse-dot option renders only the dot, Hidden renders
+  neither, and all three choices save through preferences. The Stop button carries the compact stop glyph. The
+  start request carried the selected Auto language list and no `maxDurationSeconds`; first-run Auto-finish
+  defaults to 6 s.
 - `node scripts/test-preferences.mjs` passes against a fake DSH storage hub: first-run defaults (6 s Auto-finish),
   timeout saves
   including off, a 12-language Auto selection (above the removed eight-pack cap), deduplication, validation
-  errors that leave saved state unchanged, serialized concurrent read-modify-write saves, persistence across
+  errors that leave saved state unchanged, recording-indicator validation (waveform default, dot/off saves),
+  serialized concurrent read-modify-write saves, persistence across
   plugin dispose/recreate, 401 for unauthenticated reads/writes, and explicit 500s when storage or its
   key-value facet is unavailable. The same `tinyasr_voice` descriptor was also run against DSH 0.4.0-rc.2's real
   `JsonStorageBackend` in a temporary directory: it wrote `tinyasr_voice.json` with

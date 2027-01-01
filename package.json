@@ -1,6 +1,6 @@
 {
   "name": "@tanzim5/dsh-tinyasr-voice",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Local, real-time multilingual TinyASR dictation for the DSH composer.",
   "license": "MIT",
   "author": "Tanzim",

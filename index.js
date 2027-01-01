@@ -25,6 +25,7 @@ export const Config = z.object({
   maxPending: z.natural().min(1).default(4),
   segmentPauseMs: z.natural().min(250).max(60_000).default(1500),
   autoFinishSeconds: z.natural().min(0).max(120).default(6),
+  recordingIndicator: z.union(['waveform', 'dot', 'off']).default('waveform'),
 })
 
 function normalizeAutoFinishSeconds(value) {
@@ -44,6 +45,10 @@ function normalizeAutoLanguages(value, fallback = PINNED_LANGUAGES) {
   if (!Array.isArray(value)) return [...fallback]
   const languages = [...new Set(value)].filter((code) => typeof code === 'string' && SUPPORTED_LANGUAGES.includes(code))
   return languages.length > 0 ? languages : [...fallback]
+}
+
+function normalizeRecordingIndicator(value, fallback = 'waveform') {
+  return value === 'waveform' || value === 'dot' || value === 'off' ? value : fallback
 }
 
 function createPreferenceStore(ctx, config) {
@@ -80,6 +85,7 @@ function createPreferenceStore(ctx, config) {
     return {
       autoFinishSeconds: normalizeAutoFinishSeconds(stored?.autoFinishSeconds ?? config.autoFinishSeconds),
       autoLanguages: normalizeAutoLanguages(stored?.autoLanguages ?? config.autoLanguages, config.pinnedLanguages),
+      recordingIndicator: normalizeRecordingIndicator(stored?.recordingIndicator ?? config.recordingIndicator),
     }
   }
   async function write(patch) {
@@ -88,6 +94,7 @@ function createPreferenceStore(ctx, config) {
       const next = {
         autoFinishSeconds: patch.autoFinishSeconds ?? current.autoFinishSeconds,
         autoLanguages: patch.autoLanguages ?? current.autoLanguages,
+        recordingIndicator: patch.recordingIndicator ?? current.recordingIndicator,
       }
       const unit = await openUnit()
       await unit.putRecord('preferences', 'settings', next)
@@ -135,6 +142,7 @@ function resolveConfig(raw) {
     segmentPauseMs: raw.segmentPauseMs ?? 1500,
     autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 6),
     autoLanguages: normalizeAutoLanguages(raw.autoLanguages, pinnedList),
+    recordingIndicator: normalizeRecordingIndicator(raw.recordingIndicator ?? 'waveform'),
     wasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr.wasm', import.meta.url)),
     relaxedWasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr-relaxed.wasm', import.meta.url)),
   }
@@ -223,6 +231,12 @@ function registerStreaming(ctx, worker, config, preferences) {
               }
             }
             patch.autoLanguages = languages
+          }
+          if (body.recordingIndicator !== undefined) {
+            if (body.recordingIndicator !== 'waveform' && body.recordingIndicator !== 'dot' && body.recordingIndicator !== 'off') {
+              throw httpError(400, 'TinyASR recordingIndicator must be waveform, dot, or off')
+            }
+            patch.recordingIndicator = body.recordingIndicator
           }
           if (Object.keys(patch).length === 0) throw httpError(400, 'No TinyASR preferences were supplied')
           let saved

@@ -161,6 +161,7 @@ function makeFixture(options = {}) {
     preferences: {
       autoFinishSeconds: options.autoFinishSeconds ?? 6,
       autoLanguages: options.autoLanguages ?? ['en', 'bn'],
+      recordingIndicator: options.recordingIndicator ?? 'waveform',
     },
     insertedText: undefined,
   }
@@ -318,6 +319,15 @@ async function setInputValue(input, value) {
   })
 }
 
+async function setSelectValue(select, value) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+  await React.act(async () => {
+    setter.call(select, value)
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+}
+
 async function mainFlow() {
   const fixture = makeFixture()
   const view = await mountFixture(fixture)
@@ -406,9 +416,20 @@ async function mainFlow() {
   assert(timer.textContent === '0:00', `timer must show elapsed time only: ${timer.textContent}`)
   assert(timer.title.includes('no fixed time limit'), `timer title must say recording has no fixed time limit: ${timer.title}`)
   assert(!container.querySelector('.tv-status').textContent.includes('Auto-stopping'), 'recording must not show an auto-stop warning')
+  const stopIcon = stop.querySelector('.tv-stop-icon')
+  assert(stopIcon, 'modern Stop button must contain its compact stop icon')
+  const wave = container.querySelector('.tv-wave')
+  const waveBars = wave ? Array.from(wave.querySelectorAll('.tv-wave-bar')) : []
+  assert(wave && waveBars.length === 5, `default recording indicator must be a five-bar waveform: ${waveBars.length}`)
+  assert(!container.querySelector('.tv-pulse'), 'default waveform mode must not also render the pulse dot')
+  await settle(90)
+  const maxScale = () => Math.max(...waveBars.map((bar) => Number(/scaleY\(([0-9.]+)\)/.exec(bar.style.transform)?.[1] || 0)))
+  const quietScale = maxScale()
 
   await emitChunks(4)
-  await settle(30)
+  await settle(90)
+  const loudScale = maxScale()
+  assert(loudScale > quietScale + 0.15, `waveform did not react to audio level: quiet=${quietScale} loud=${loudScale}`)
   const panel = window.document.body.querySelector('.tv-live-panel')
   assert(panel && panel.style.display === 'block', 'live transcript panel did not appear during recording')
   assert(panel.querySelector('.tv-live-body')?.textContent === 'Hello', `live partial text missing: ${panel.textContent}`)
@@ -514,7 +535,7 @@ async function preparationFailureFlow() {
 }
 
 async function conflictAndUnlimitedRecordingFlow() {
-  const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 1, finalText: 'Keep me' })
+  const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 1, finalText: 'Keep me', recordingIndicator: 'dot' })
   const view = await mountFixture(fixture, [false, false, true])
   const { container, unmount } = view
   await settle(30)
@@ -524,6 +545,7 @@ async function conflictAndUnlimitedRecordingFlow() {
     await new Promise((resolve) => setTimeout(resolve, 30))
   })
   await settle(10)
+  assert(container.querySelector('.tv-pulse') && !container.querySelector('.tv-wave'), 'pulse-dot option must render the dot instead of the waveform')
   assert(container.querySelector('.tv-timer').textContent === '0:00', 'elapsed timer missing')
   const listening = container.querySelector('.tv-row[data-tinyasr-phase="recording"] .tv-status')
   assert(!listening.textContent.includes('Auto-stopping'), `unexpected auto-stop warning: ${listening.textContent}`)
@@ -564,6 +586,27 @@ async function conflictAndUnlimitedRecordingFlow() {
   await unmount()
 }
 
+async function hiddenIndicatorFlow() {
+  const fixture = makeFixture({ initialPhase: 'ready', recordingIndicator: 'off' })
+  const view = await mountFixture(fixture)
+  const { container, unmount } = view
+  await settle(30)
+  const mic = container.querySelector('button[aria-label^="Dictate locally with TinyASR"]')
+  await React.act(async () => {
+    mic.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  })
+  await settle(10)
+  assert(container.querySelector('[data-tinyasr-phase="recording"]'), 'hidden-indicator flow did not start recording')
+  assert(!container.querySelector('.tv-wave') && !container.querySelector('.tv-pulse'), 'hidden indicator option must render neither waveform nor dot')
+  const cancel = container.querySelector('button[aria-label="Cancel TinyASR recording"]')
+  await React.act(async () => { cancel.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+  await settle(30)
+  assert(container.querySelector('.tv-idle'), 'cancelling hidden-indicator recording did not return to idle')
+  console.log('INDICATOR:', JSON.stringify({ waveform: 'default', dot: 'optional', hidden: true, dotsRemovedFromDefault: true }))
+  await unmount()
+}
+
 async function settingsFlow() {
   const fixture = makeFixture({ initialPhase: 'ready' })
   const view = await mountFixture(fixture)
@@ -583,7 +626,18 @@ async function settingsFlow() {
   assert(fixture.state.preferences.autoFinishSeconds === 0, `auto-finish off setting was not saved: ${JSON.stringify(fixture.state.preferences)}`)
   assert(fixture.state.preferencesCalls >= 1, 'Host preference defaults were not requested')
   assert(fixture.state.preferenceSaves.length === 2, `settings POST count is wrong: ${JSON.stringify(fixture.state.preferenceSaves)}`)
-  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 6, savedSeconds: 5, off: 0, autoLanguageCount: fixture.state.preferences.autoLanguages.length }))
+  const indicatorSelect = container.querySelector('select[aria-label="TinyASR recording indicator style"]')
+  assert(indicatorSelect && indicatorSelect.value === 'waveform', `default recording indicator setting wrong: ${indicatorSelect?.value}`)
+  assert(JSON.stringify(Array.from(indicatorSelect.options).map((option) => option.value)) === JSON.stringify(['waveform', 'dot', 'off']), 'recording indicator choices are wrong')
+  await setSelectValue(indicatorSelect, 'dot')
+  await settle(20)
+  assert(fixture.state.preferences.recordingIndicator === 'dot', 'pulse-dot indicator choice was not saved')
+  const indicatorSelectAgain = container.querySelector('select[aria-label="TinyASR recording indicator style"]')
+  await setSelectValue(indicatorSelectAgain, 'off')
+  await settle(20)
+  assert(fixture.state.preferences.recordingIndicator === 'off', 'hidden indicator choice was not saved')
+  assert(fixture.state.preferenceSaves.length === 4, `recording indicator POST count is wrong: ${JSON.stringify(fixture.state.preferenceSaves)}`)
+  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 6, savedSeconds: 5, off: 0, autoLanguageCount: fixture.state.preferences.autoLanguages.length, indicator: 'waveform/dot/off' }))
   await unmount()
 }
 
@@ -652,6 +706,7 @@ await preparationFailureFlow()
 await conflictAndUnlimitedRecordingFlow()
 await settingsFlow()
 await autoFinishFlow()
+await hiddenIndicatorFlow()
 await shortcutFlow()
 for (const dispose of effectDisposers.splice(0)) dispose()
 console.log('ALL CLIENT FLOWS PASSED')

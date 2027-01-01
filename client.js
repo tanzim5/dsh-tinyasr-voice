@@ -112,6 +112,7 @@ window.__ModuleLoader__.load({
     const MIN_AUTO_FINISH_SECONDS = 2
     const MAX_AUTO_FINISH_SECONDS = 120
     const DEFAULT_AUTO_LANGUAGES = ['en', 'bn']
+    const DEFAULT_RECORDING_INDICATOR = 'waveform'
     const STRINGS = {
       loadingCatalog: 'Loading TinyASR...',
       catalogUnavailableAria: 'TinyASR unavailable. Click to retry.',
@@ -181,6 +182,12 @@ window.__ModuleLoader__.load({
       autoFinishLabel: 'Auto-finish after silence',
       autoFinishHint: 'Seconds without new transcript text before TinyASR stops and inserts the text automatically. Use 0 to turn this off.',
       secondsSuffix: 'seconds',
+      recordingIndicatorLabel: 'Recording indicator',
+      recordingIndicatorAria: 'TinyASR recording indicator style',
+      indicatorWaveform: 'Voice waveform',
+      indicatorDot: 'Pulse dot',
+      indicatorOff: 'Hidden',
+      recordingIndicatorHint: 'The waveform reacts to your microphone level while listening. Choose a pulse dot or hide the indicator if you prefer.',
       autoLanguagesLabel: 'Auto languages ({count} selected)',
       autoLanguagesAria: 'Languages TinyASR Auto can recognize',
       autoLanguagesHint: 'Selected language packs are downloaded and cached on first use.',
@@ -458,6 +465,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         this.raw = true
         this.peak = 0
         this.heard = 0
+        this.level = 0
         this.restarting = false
         this.onChunk = undefined
         this.onError = undefined
@@ -469,6 +477,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         this.active = true
         this.peak = 0
         this.heard = 0
+        this.level = 0
         await this.open(true)
       }
 
@@ -497,6 +506,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         this.raw = raw
         this.peak = 0
         this.heard = 0
+        this.level = 0
         try {
           const context = new AUDIO_CONTEXT()
           this.context = context
@@ -532,7 +542,13 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
 
       emit(chunk) {
         if (!this.active || this.lifetime.signal.aborted) return
-        for (const value of chunk) this.peak = Math.max(this.peak, Math.abs(value))
+        let sumSquares = 0
+        for (const value of chunk) {
+          const magnitude = Math.abs(value)
+          if (magnitude > this.peak) this.peak = magnitude
+          sumSquares += value * value
+        }
+        this.level = chunk.length > 0 ? Math.sqrt(sumSquares / chunk.length) : 0
         this.heard += chunk.length
         if (this.raw && this.heard >= 2.2 * 16000 && this.peak < 0.001 && !this.restarting) {
           this.restarting = true
@@ -571,6 +587,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
 
       async releaseMedia() {
         this.active = false
+        this.level = 0
         const node = this.node
         this.node = undefined
         this.source = undefined
@@ -586,6 +603,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
 
       async stop() {
         this.active = false
+        this.level = 0
         await this.releaseMedia()
       }
 
@@ -679,6 +697,10 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       return languages.length > 0 ? languages : [...fallback]
     }
 
+    function normalizeRecordingIndicator(value, fallback = DEFAULT_RECORDING_INDICATOR) {
+      return value === 'waveform' || value === 'dot' || value === 'off' ? value : fallback
+    }
+
     function prepBusy(preparation) {
       return preparation && ['checking', 'downloading', 'loading', 'waking', 'cancelling'].includes(preparation.phase)
     }
@@ -722,8 +744,55 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
     }
 
     function StopIcon() {
-      return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', 'aria-hidden': true },
-        h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2, fill: 'currentColor' }))
+      return h('svg', { className: 'tv-stop-icon', width: 11, height: 11, viewBox: '0 0 24 24', 'aria-hidden': true },
+        h('rect', { x: 7, y: 7, width: 10, height: 10, rx: 2.6, fill: 'currentColor' }))
+    }
+
+    function AudioWaveform({ activeRef }) {
+      const barsRef = useRef([])
+      const smoothedRef = useRef(0)
+      const phaseRef = useRef(0)
+      useEffect(() => {
+        const reducedMotion = typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const schedule = typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame
+          : (callback) => setTimeout(() => callback(Date.now()), 33)
+        const cancel = typeof cancelAnimationFrame === 'function'
+          ? cancelAnimationFrame
+          : clearTimeout
+        let frame
+        let previous = performance.now()
+        const tick = (now) => {
+          const elapsed = Math.min(0.05, Math.max(0.001, (now - previous) / 1000))
+          previous = now
+          const rawLevel = Math.max(0, Math.min(1, Number(activeRef.current?.capture?.level) || 0))
+          const target = Math.min(1, Math.sqrt(rawLevel * 6))
+          smoothedRef.current += (target - smoothedRef.current) * (target > smoothedRef.current ? 0.45 : 0.12)
+          phaseRef.current += elapsed * (2.2 + smoothedRef.current * 4.8)
+          const bars = barsRef.current
+          for (let index = 0; index < bars.length; index++) {
+            const bar = bars[index]
+            if (!bar) continue
+            const center = 1 - Math.abs((index / Math.max(1, bars.length - 1)) * 2 - 1)
+            const wobble = reducedMotion
+              ? 0.78
+              : 0.55 + 0.45 * Math.sin(phaseRef.current * (0.85 + index * 0.13) + index * 1.17 + Math.sin(phaseRef.current * 0.37 + index))
+            const level = 0.16 + smoothedRef.current * 0.84 * wobble * (0.42 + 0.58 * center)
+            bar.style.transform = `scaleY(${Math.max(0.14, Math.min(1, level)).toFixed(3)})`
+            bar.style.opacity = (0.45 + smoothedRef.current * 0.55).toFixed(3)
+          }
+          frame = schedule(tick)
+        }
+        frame = schedule(tick)
+        return () => cancel(frame)
+      }, [activeRef])
+      return h('span', { className: 'tv-wave', 'aria-hidden': true },
+        Array.from({ length: 5 }, (_, index) => h('span', {
+          key: index,
+          className: 'tv-wave-bar',
+          ref: (element) => { barsRef.current[index] = element },
+        })))
     }
 
     function ChevronIcon() {
@@ -763,14 +832,18 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       .tv-primary-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); border-radius: 8px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
       .tv-primary-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); }
       .tv-primary-btn:disabled { opacity: .45; cursor: default; }
-      .tv-stop-btn { background: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-bg-layer-1); }
-      .tv-stop-btn:hover:not(:disabled) { border-color: var(--dsw-alias-state-error-primary); filter: brightness(1.05); }
+      .tv-stop-btn { height: 26px; padding: 0 11px 0 9px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); gap: 6px; font-weight: 600; letter-spacing: .01em; box-shadow: 0 1px 2px rgba(0,0,0,.16); transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .12s ease; }
+      .tv-stop-btn .tv-stop-icon { color: var(--dsw-alias-state-error-primary); flex: 0 0 auto; }
+      .tv-stop-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, var(--dsw-alias-bg-layer-2)); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, var(--dsw-alias-border-l1)); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-state-error-primary) 22%, transparent); }
+      .tv-stop-btn:active:not(:disabled) { transform: scale(.97); }
       .tv-select { height: 28px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; padding: 0 6px; max-width: 190px; min-width: 92px; }
       .tv-status { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
       .tv-status-error { color: var(--dsw-alias-state-error-primary); max-width: min(360px, 70vw); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
       .tv-retry { color: var(--dsw-alias-state-error-primary); padding: 0 8px; gap: 4px; }
       .tv-glyph { font-size: 10px; font-weight: 700; line-height: 1; margin-left: 1px; }
       .tv-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); animation: tv-pulse 1.2s ease-in-out infinite; flex: 0 0 auto; }
+      .tv-wave { display: inline-flex; align-items: center; justify-content: center; gap: 2.5px; width: 24px; height: 18px; padding: 0 1px; flex: 0 0 auto; box-sizing: border-box; }
+      .tv-wave-bar { display: block; width: 2.5px; height: 16px; border-radius: 999px; background: var(--dsw-alias-brand-primary); transform-origin: center; transform: scaleY(.18); opacity: .5; will-change: transform, opacity; }
       .tv-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); animation: tv-spin .8s linear infinite; flex: 0 0 auto; box-sizing: border-box; }
       .tv-timer { font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
       .tv-live-panel { position: fixed; z-index: 1000; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: 180px; overflow: hidden auto; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.5; }
@@ -799,6 +872,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const [liveProbability, setLiveProbability] = useState(0)
       const [autoFinishSeconds, setAutoFinishSeconds] = useState(DEFAULT_AUTO_FINISH_SECONDS)
       const [autoLanguages, setAutoLanguages] = useState([...DEFAULT_AUTO_LANGUAGES])
+      const [recordingIndicator, setRecordingIndicator] = useState(DEFAULT_RECORDING_INDICATOR)
       const autoFinishSecondsRef = useRef(autoFinishSeconds)
       autoFinishSecondsRef.current = autoFinishSeconds
       const activeRef = useRef(undefined)
@@ -856,6 +930,9 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
             }
             if (Array.isArray(preferences.autoLanguages)) {
               setAutoLanguages(normalizeAutoLanguages(preferences.autoLanguages))
+            }
+            if (typeof preferences.recordingIndicator === 'string') {
+              setRecordingIndicator(normalizeRecordingIndicator(preferences.recordingIndicator))
             }
           })
           .catch(() => { /* Defaults above remain usable if the local Host is unavailable. */ })
@@ -1317,6 +1394,9 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           if (Array.isArray(preferences.autoLanguages)) {
             setAutoLanguages(normalizeAutoLanguages(preferences.autoLanguages))
           }
+          if (typeof preferences.recordingIndicator === 'string') {
+            setRecordingIndicator(normalizeRecordingIndicator(preferences.recordingIndicator))
+          }
         } catch (error) {
           rollback?.()
           setSetupError(tr('settingsSaveFailed', { message: errorText(error) }))
@@ -1332,6 +1412,15 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         setSetupError('')
         setAutoFinishSeconds(next)
         void savePreferencePatch({ autoFinishSeconds: next }, () => setAutoFinishSeconds(previous))
+      }
+
+      function changeRecordingIndicator(event) {
+        const previous = recordingIndicator
+        const next = normalizeRecordingIndicator(event.target.value, previous)
+        if (next === previous) return
+        setSetupError('')
+        setRecordingIndicator(next)
+        void savePreferencePatch({ recordingIndicator: next }, () => setRecordingIndicator(previous))
       }
 
       function toggleAutoLanguage(code) {
@@ -1478,6 +1567,20 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
                 }),
                 h('span', null, tr('secondsSuffix'))),
               h('span', { className: 'tv-settings-hint' }, tr('autoFinishHint')),
+              h('label', { className: 'tv-setting-row' },
+                h('span', null, tr('recordingIndicatorLabel')),
+                h('select', {
+                  className: 'tv-select',
+                  value: recordingIndicator,
+                  disabled: languageSaving || locked,
+                  'aria-label': tr('recordingIndicatorAria'),
+                  title: tr('recordingIndicatorHint'),
+                  onChange: changeRecordingIndicator,
+                },
+                h('option', { value: 'waveform' }, tr('indicatorWaveform')),
+                h('option', { value: 'dot' }, tr('indicatorDot')),
+                h('option', { value: 'off' }, tr('indicatorOff')))),
+              h('span', { className: 'tv-settings-hint' }, tr('recordingIndicatorHint')),
               currentLanguage === 'auto'
                 ? h(React.Fragment, null,
                     h('span', { className: 'tv-setting-label' }, tr('autoLanguagesLabel', { count: autoLanguages.length })),
@@ -1524,7 +1627,11 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
             title: phase === 'feedback' ? tr('close') : tr('cancel'),
             onClick: cancel,
           }, h(CloseIcon)),
-          phase === 'recording' ? h('span', { className: 'tv-pulse', 'aria-hidden': true }) : null,
+          phase === 'recording' && recordingIndicator === 'waveform'
+            ? h(AudioWaveform, { activeRef })
+            : phase === 'recording' && recordingIndicator === 'dot'
+              ? h('span', { className: 'tv-pulse', 'aria-hidden': true })
+              : null,
           phase === 'transcribing' || phase === 'requesting' ? h('span', { className: 'tv-spinner', 'aria-hidden': true }) : null,
           h('span', {
             className: `tv-status${statusError ? ' tv-status-error' : ''}`,

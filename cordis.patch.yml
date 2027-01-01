@@ -22,4 +22,5 @@
         autoDetect: true
         segmentPauseMs: 1500
         autoFinishSeconds: 6
+        recordingIndicator: waveform
         idleTimeoutMs: 15000

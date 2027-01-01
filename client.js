@@ -108,6 +108,12 @@ window.__ModuleLoader__.load({
   "ku-Sorani": "Kurdish (Sorani)"
 }
     const NS = 'tinyasr-voice'
+    const SETTINGS_STORAGE_KEY = 'dsh-tinyasr-voice.settings.v1'
+    const DEFAULT_AUTO_FINISH_SECONDS = 10
+    const MIN_AUTO_FINISH_SECONDS = 2
+    const MAX_AUTO_FINISH_SECONDS = 120
+    const DEFAULT_AUTO_LANGUAGES = ['en', 'bn']
+    const MAX_AUTO_LANGUAGES = 8
     const STRINGS = {
       loadingCatalog: 'Loading TinyASR...',
       catalogUnavailableAria: 'TinyASR unavailable. Click to retry.',
@@ -175,6 +181,16 @@ window.__ModuleLoader__.load({
       streamFailed: 'TinyASR streaming request failed ({status})',
       streamingUnsupported: 'Real-time streaming is unavailable in this window.',
       microphoneNoSound: 'No sound was detected from the microphone. Check that it is not muted.',
+      settingsTitle: 'TinyASR settings',
+      autoFinishLabel: 'Auto-finish after silence',
+      autoFinishHint: 'Seconds without new transcript text before TinyASR stops and inserts the text automatically. Use 0 to turn this off.',
+      secondsSuffix: 'seconds',
+      autoLanguagesLabel: 'Auto languages ({count} selected)',
+      autoLanguagesAria: 'Languages TinyASR Auto can recognize',
+      autoLanguagesHint: 'Selected language packs are downloaded and cached on first use. Choose up to {max} languages.',
+      autoLanguagesOnlyAuto: 'Choose Auto to select several recognition languages. An explicit language uses only its own pack.',
+      selectAtLeastOneLanguage: 'Keep at least one language selected for Auto.',
+      tooManyAutoLanguages: 'Choose at most {max} languages for Auto.',
     }
     const AUDIO_CONTEXT = window.AudioContext || window.webkitAudioContext
 
@@ -652,6 +668,49 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
     }
 
+    function normalizeAutoFinishSeconds(value, fallback = DEFAULT_AUTO_FINISH_SECONDS) {
+      const seconds = Number(value)
+      if (!Number.isFinite(seconds)) return fallback
+      if (seconds <= 0) return 0
+      return Math.max(MIN_AUTO_FINISH_SECONDS, Math.min(MAX_AUTO_FINISH_SECONDS, Math.round(seconds)))
+    }
+
+    function normalizeAutoLanguages(value, fallback = DEFAULT_AUTO_LANGUAGES) {
+      if (!Array.isArray(value)) return [...fallback]
+      const languages = [...new Set(value.filter((code) => typeof code === 'string' && code.length > 0 && code !== 'auto'))]
+      return languages.length > 0 ? languages.slice(0, MAX_AUTO_LANGUAGES) : [...fallback]
+    }
+
+    function readStoredSettings() {
+      const defaults = {
+        exists: false,
+        autoFinishSeconds: DEFAULT_AUTO_FINISH_SECONDS,
+        autoLanguages: [...DEFAULT_AUTO_LANGUAGES],
+      }
+      try {
+        if (typeof localStorage === 'undefined') return defaults
+        const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+        if (!raw) return defaults
+        const parsed = JSON.parse(raw)
+        return {
+          exists: true,
+          autoFinishSeconds: normalizeAutoFinishSeconds(parsed?.autoFinishSeconds, DEFAULT_AUTO_FINISH_SECONDS),
+          autoLanguages: normalizeAutoLanguages(parsed?.autoLanguages, DEFAULT_AUTO_LANGUAGES),
+        }
+      } catch {
+        return defaults
+      }
+    }
+
+    function persistSettings(autoFinishSeconds, autoLanguages) {
+      try {
+        if (typeof localStorage === 'undefined') return
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ autoFinishSeconds, autoLanguages }))
+      } catch {
+        // Browser storage can be unavailable in private or locked-down windows.
+      }
+    }
+
     function prepBusy(preparation) {
       return preparation && ['checking', 'downloading', 'loading', 'waking', 'cancelling'].includes(preparation.phase)
     }
@@ -718,6 +777,17 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       .tv-dot-wait { background: var(--dsw-alias-state-warn-primary); }
       .tv-dot-error { background: var(--dsw-alias-state-error-primary); }
       .tv-row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; flex-wrap: wrap; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
+      .tv-setup { display: flex; flex-direction: column; gap: 6px; width: min(540px, calc(100vw - 48px)); max-width: 100%; min-width: 0; }
+      .tv-settings { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1.45; }
+      .tv-setting-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .tv-setting-label { font-weight: 600; }
+      .tv-number { width: 66px; height: 26px; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; padding: 0 6px; }
+      .tv-number:focus-visible, .tv-lang-check input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+      .tv-settings-hint { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.4; }
+      .tv-lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 4px 10px; max-height: 132px; overflow: auto; padding: 3px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+      .tv-lang-check { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; }
+      .tv-lang-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tv-lang-check input { margin: 0; flex: 0 0 auto; }
       .tv-brand { font-size: 12px; font-weight: 600; letter-spacing: .01em; color: var(--dsw-alias-label-primary); }
       .tv-icon-btn { appearance: none; border: 0; background: transparent; width: 28px; height: 28px; min-width: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--dsw-alias-label-secondary); cursor: pointer; padding: 0; }
       .tv-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
@@ -759,6 +829,12 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const [liveText, setLiveText] = useState('')
       const [liveLanguage, setLiveLanguage] = useState('en')
       const [liveProbability, setLiveProbability] = useState(0)
+      const storedSettingsRef = useRef(undefined)
+      if (storedSettingsRef.current === undefined) storedSettingsRef.current = readStoredSettings()
+      const [autoFinishSeconds, setAutoFinishSeconds] = useState(storedSettingsRef.current.autoFinishSeconds)
+      const [autoLanguages, setAutoLanguages] = useState(storedSettingsRef.current.autoLanguages)
+      const autoFinishSecondsRef = useRef(autoFinishSeconds)
+      autoFinishSecondsRef.current = autoFinishSeconds
       const activeRef = useRef(undefined)
       const generation = useRef(0)
       const finishRef = useRef(undefined)
@@ -801,6 +877,23 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         }
       }, [refreshCatalog])
 
+      useEffect(() => {
+        let cancelled = false
+        fetch('/tinyasr-voice/preferences', { credentials: 'same-origin' })
+          .then((response) => response.ok ? response.json() : undefined)
+          .then((preferences) => {
+            if (cancelled || !preferences || storedSettingsRef.current.exists) return
+            if (typeof preferences.autoFinishSeconds === 'number') {
+              setAutoFinishSeconds(normalizeAutoFinishSeconds(preferences.autoFinishSeconds))
+            }
+            if (Array.isArray(preferences.autoLanguages)) {
+              setAutoLanguages(normalizeAutoLanguages(preferences.autoLanguages))
+            }
+          })
+          .catch(() => { /* Defaults above remain usable if the local Host is unavailable. */ })
+        return () => { cancelled = true }
+      }, [])
+
       const provider = catalog?.providers.find((item) => item.id === PROVIDER_ID)
       const preparatory = provider?.preparation
       const languages = useMemo(() => {
@@ -812,6 +905,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         })
         return codes.includes('auto') ? ['auto', ...sorted] : sorted
       }, [provider])
+      const autoLanguageOptions = useMemo(() => languages.filter((code) => code !== 'auto'), [languages])
       let currentLanguage = catalog?.selection?.language
       if (!currentLanguage || !languages.includes(currentLanguage)) currentLanguage = languages.includes('auto') ? 'auto' : 'en'
       const currentLabel = currentLanguage === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[currentLanguage] || currentLanguage)
@@ -917,6 +1011,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         activeRef.current = undefined
         if (active) {
           clearTimeout(active.timer)
+          clearAutoFinish(active)
           active.abort.abort()
           void active.capture.dispose()
           cancelHostStream(active.streamId)
@@ -949,6 +1044,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         activeRef.current = undefined
         if (active) {
           clearTimeout(active.timer)
+          clearAutoFinish(active)
           active.abort.abort()
           void active.capture.dispose()
           cancelHostStream(active.streamId)
@@ -963,9 +1059,33 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         setPhase('feedback')
       }
 
-      function updateLive(text, language, probability) {
+      function clearAutoFinish(active) {
+        if (active.autoFinishTimer !== undefined) {
+          clearTimeout(active.autoFinishTimer)
+          active.autoFinishTimer = undefined
+        }
+      }
+
+      function armAutoFinish(active) {
+        clearAutoFinish(active)
+        const seconds = autoFinishSecondsRef.current
+        if (!(seconds > 0) || active.finishing || !active.lastLiveText) return
+        active.autoFinishTimer = setTimeout(() => {
+          active.autoFinishTimer = undefined
+          if (activeRef.current !== active || active.finishing) return
+          void finishRef.current?.()
+        }, seconds * 1000)
+      }
+
+      function updateLive(active, text, language, probability) {
         if (!aliveRef.current) return
-        setLiveText(text || '')
+        const nextText = text || ''
+        if (active.lastLiveText !== nextText) {
+          active.lastLiveText = nextText
+          if (nextText) armAutoFinish(active)
+          else clearAutoFinish(active)
+        }
+        setLiveText(nextText)
         if (language) setLiveLanguage(language)
         if (typeof probability === 'number' && Number.isFinite(probability)) setLiveProbability(probability)
       }
@@ -984,7 +1104,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           const data = await readStreamJson(response, tr)
           if (active.abort.signal.aborted || activeRef.current !== active) return
           active.language = data.language || active.language
-          updateLive(data.text, data.language, data.probability)
+          updateLive(active, data.text, data.language, data.probability)
         }).catch((error) => {
           if (active.abort.signal.aborted || activeRef.current !== active) return
           void failActive(active, error)
@@ -1035,6 +1155,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         if (activeRef.current !== active || active.abort.signal.aborted) return
         activeRef.current = undefined
         clearTimeout(active.timer)
+        clearAutoFinish(active)
         active.abort.abort()
         await active.capture.dispose()
         cancelHostStream(active.streamId)
@@ -1048,7 +1169,10 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
             const response = await fetch('/tinyasr-voice/stream/start', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ maxDurationSeconds: active.maxDurationSeconds }),
+              body: JSON.stringify({
+                maxDurationSeconds: active.maxDurationSeconds,
+                languages: active.language === 'auto' ? active.autoLanguages : undefined,
+              }),
               credentials: 'same-origin',
               signal: active.abort.signal,
             })
@@ -1084,6 +1208,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           abort: new AbortController(),
           span: inputActions.captureInsertion(),
           language: currentLanguage,
+          autoLanguages: currentLanguage === 'auto' ? [...autoLanguages] : undefined,
           maxDurationSeconds: catalog.maxDurationSeconds || 120,
           timer: undefined,
           generation: ++generation.current,
@@ -1095,6 +1220,8 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           pendingSamples: 0,
           preReady: [],
           sendQueue: Promise.resolve(),
+          lastLiveText: '',
+          autoFinishTimer: undefined,
         }
         activeRef.current = active
         setPending('')
@@ -1138,6 +1265,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         if (active.finishing) return
         active.finishing = true
         clearTimeout(active.timer)
+        clearAutoFinish(active)
         setPhase('transcribing')
         try {
           await active.capture.stop()
@@ -1179,6 +1307,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         } finally {
           if (activeRef.current === active) {
             activeRef.current = undefined
+            clearAutoFinish(active)
             void active.capture.dispose()
             setLiveText('')
           }
@@ -1199,6 +1328,34 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         } finally {
           setLanguageSaving(false)
         }
+      }
+
+      function changeAutoFinish(event) {
+        if (event.target.value === '') return
+        const next = normalizeAutoFinishSeconds(event.target.value, autoFinishSeconds)
+        setSetupError('')
+        setAutoFinishSeconds(next)
+        storedSettingsRef.current.exists = true
+        persistSettings(next, autoLanguages)
+      }
+
+      function toggleAutoLanguage(code) {
+        setSetupError('')
+        const selected = autoLanguages.includes(code)
+        if (selected && autoLanguages.length === 1) {
+          setSetupError(tr('selectAtLeastOneLanguage'))
+          return
+        }
+        if (!selected && autoLanguages.length >= MAX_AUTO_LANGUAGES) {
+          setSetupError(tr('tooManyAutoLanguages', { max: MAX_AUTO_LANGUAGES }))
+          return
+        }
+        const next = selected
+          ? autoLanguages.filter((item) => item !== code)
+          : [...autoLanguages, code]
+        setAutoLanguages(next)
+        storedSettingsRef.current.exists = true
+        persistSettings(autoFinishSeconds, next)
       }
 
       async function retryPrepare() {
@@ -1287,31 +1444,63 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       if (phase === 'setup') {
         return h(React.Fragment, null,
           h('style', null, CSS),
-          h('div', { className: 'tv-row', 'data-tinyasr-phase': 'setup' },
-            h('button', { type: 'button', className: 'tv-icon-btn', ref: setupCloseRef, 'aria-label': tr('closeLanguageAria'), title: tr('close'), onClick: cancel }, h(CloseIcon)),
-            h('span', { className: 'tv-brand' }, tr('brand')),
-            h('label', null,
-              h('span', { className: 'tv-sr-only' }, tr('languageLabel')),
-              h('select', {
-                className: 'tv-select',
-                ref: setupSelectRef,
-                'aria-label': tr('languageSelectAria'),
-                value: currentLanguage,
-                disabled: languageSaving || locked,
-                onChange: (event) => { void changeLanguage(event) },
-              }, languages.map((code) => h('option', { key: code, value: code }, code === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[code] || code))))),
-            h('span', {
-              className: `tv-status${preparatory?.phase === 'failed' || setupError ? ' tv-status-error' : ''}`,
-              title: setupError || status,
-              role: 'status',
-              'aria-live': preparatory?.phase === 'downloading' ? 'off' : 'polite',
-            }, setupError || status),
-            h('button', {
-              type: 'button',
-              className: 'tv-primary-btn',
-              disabled: locked || languageSaving,
-              onClick: () => { void start() },
-            }, h(MicIcon, { size: 14 }), tr('record'))))
+          h('div', { className: 'tv-setup', 'data-tinyasr-phase': 'setup' },
+            h('div', { className: 'tv-row' },
+              h('button', { type: 'button', className: 'tv-icon-btn', ref: setupCloseRef, 'aria-label': tr('closeLanguageAria'), title: tr('close'), onClick: cancel }, h(CloseIcon)),
+              h('span', { className: 'tv-brand' }, tr('brand')),
+              h('label', null,
+                h('span', { className: 'tv-sr-only' }, tr('languageLabel')),
+                h('select', {
+                  className: 'tv-select',
+                  ref: setupSelectRef,
+                  'aria-label': tr('languageSelectAria'),
+                  value: currentLanguage,
+                  disabled: languageSaving || locked,
+                  onChange: (event) => { void changeLanguage(event) },
+                }, languages.map((code) => h('option', { key: code, value: code }, code === 'auto' ? tr('languageAuto') : (LANGUAGE_NAMES[code] || code))))),
+              h('span', {
+                className: `tv-status${preparatory?.phase === 'failed' || setupError ? ' tv-status-error' : ''}`,
+                title: setupError || status,
+                role: 'status',
+                'aria-live': preparatory?.phase === 'downloading' ? 'off' : 'polite',
+              }, setupError || status),
+              h('button', {
+                type: 'button',
+                className: 'tv-primary-btn',
+                disabled: locked || languageSaving,
+                onClick: () => { void start() },
+              }, h(MicIcon, { size: 14 }), tr('record'))),
+            h('div', { className: 'tv-settings', role: 'group', 'aria-label': tr('settingsTitle') },
+              h('label', { className: 'tv-setting-row' },
+                h('span', null, tr('autoFinishLabel')),
+                h('input', {
+                  className: 'tv-number',
+                  type: 'number',
+                  min: 0,
+                  max: MAX_AUTO_FINISH_SECONDS,
+                  step: 1,
+                  value: autoFinishSeconds,
+                  disabled: languageSaving || locked,
+                  'aria-label': tr('autoFinishLabel'),
+                  title: tr('autoFinishHint'),
+                  onInput: changeAutoFinish,
+                }),
+                h('span', null, tr('secondsSuffix'))),
+              h('span', { className: 'tv-settings-hint' }, tr('autoFinishHint')),
+              currentLanguage === 'auto'
+                ? h(React.Fragment, null,
+                    h('span', { className: 'tv-setting-label' }, tr('autoLanguagesLabel', { count: autoLanguages.length })),
+                    h('div', { className: 'tv-lang-grid', role: 'group', 'aria-label': tr('autoLanguagesAria') },
+                      autoLanguageOptions.map((code) => h('label', { key: code, className: 'tv-lang-check' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: autoLanguages.includes(code),
+                          disabled: languageSaving || locked,
+                          onChange: () => toggleAutoLanguage(code),
+                        }),
+                        h('span', null, LANGUAGE_NAMES[code] || code)))),
+                    h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesHint', { max: MAX_AUTO_LANGUAGES })))
+                : h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesOnlyAuto')))))
       }
 
       const statusText = phase === 'requesting'

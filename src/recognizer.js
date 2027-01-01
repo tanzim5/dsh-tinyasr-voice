@@ -11,6 +11,8 @@ import {
   resolveSharedPaths,
 } from './downloads.js'
 
+export const MAX_AUTO_LANGUAGES = 8
+
 function finalPhase(phase) {
   return phase === 'ready' || phase === 'standby' || phase === 'unprepared'
     || phase === 'failed' || phase === 'cancelled'
@@ -292,6 +294,19 @@ export class TinyASRWorker {
     if (this.stream) throw new Error('A TinyASR recording is already active')
     if (this.pending > 0) throw new Error('TinyASR is busy transcribing another request')
     const selection = this.selection()
+    let requestedLanguages = []
+    if (selection.mode === 'auto' && options.languages !== undefined) {
+      if (!Array.isArray(options.languages)) throw new Error('TinyASR Auto languages must be an array')
+      for (const language of options.languages) {
+        if (typeof language !== 'string' || !SUPPORTED_LANGUAGES.includes(language)) {
+          throw new Error(`TinyASR Auto language is unsupported: ${String(language)}`)
+        }
+      }
+      requestedLanguages = [...new Set(options.languages)]
+      if (requestedLanguages.length > MAX_AUTO_LANGUAGES) {
+        throw new Error(`TinyASR Auto supports at most ${MAX_AUTO_LANGUAGES} languages at once`)
+      }
+    }
     const target = selection.mode === 'auto' ? 'auto' : selection.language
     if (!(await this.store.inspect(target)) || this.state.phase === 'unprepared' || this.state.phase === 'failed') {
       this.prepare()
@@ -299,14 +314,32 @@ export class TinyASRWorker {
     }
     if (this.state.phase === 'failed') throw new Error(this.state.message || 'TinyASR preparation failed')
     if (!(await this.store.inspect(target))) throw new Error('TinyASR model files are not ready')
-    const candidates = selection.mode === 'auto' ? this.store.cachedCandidates(selection.candidates) : selection.candidates
+    const signal = this.lifetime.signal
+    let candidates = selection.mode === 'auto' ? this.store.cachedCandidates(selection.candidates) : selection.candidates
+    if (selection.mode === 'auto' && requestedLanguages.length > 0) {
+      try {
+        for (const language of requestedLanguages) {
+          if (!(await this.store.inspect(language))) {
+            await this.store.ensure(language, { signal, publish: (state) => this.publish(state) })
+          }
+        }
+      } catch (error) {
+        if (signal.aborted) throw signal.reason ?? error
+        this.publish({ phase: 'failed', message: error instanceof Error ? error.message : String(error) })
+        this.scheduleIdle()
+        throw error
+      }
+      candidates = requestedLanguages
+    }
     const initialLanguage = selection.mode === 'explicit'
       ? selection.language
-      : (this.lastStreamLanguage && candidates.includes(this.lastStreamLanguage) ? this.lastStreamLanguage : selection.language)
+      : (this.lastStreamLanguage && candidates.includes(this.lastStreamLanguage)
+        ? this.lastStreamLanguage
+        : (candidates[0] ?? selection.language))
     const initialPack = packForLanguage(initialLanguage)
-    const signal = this.lifetime.signal
     if (this.worker && this.worker.packId !== initialPack.model.id) await this.stop()
     if (!this.worker) await this.start(signal, initialPack)
+    else if (this.state.phase !== 'ready') this.publish({ phase: 'ready' })
     const packs = {}
     for (const language of candidates) {
       const pack = packForLanguage(language)

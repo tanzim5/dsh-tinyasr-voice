@@ -2,13 +2,20 @@
 import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ArtifactStore, MODEL_ORIGINS, PINNED_LANGUAGES, SUPPORTED_LANGUAGES, normalizeLanguage } from './src/downloads.js'
-import { TinyASRWorker } from './src/recognizer.js'
+import { MAX_AUTO_LANGUAGES, TinyASRWorker } from './src/recognizer.js'
 
 export const name = 'tinyasr-voice'
 export const inject = ['speechToText']
 
 const MAX_JSON_BYTES = 64 * 1024
 const MAX_PUSH_BYTES = 1024 * 1024
+
+function normalizeAutoFinishSeconds(value) {
+  const seconds = Number(value)
+  if (!Number.isFinite(seconds)) return 10
+  if (seconds <= 0) return 0
+  return Math.max(2, Math.min(120, Math.round(seconds)))
+}
 
 function resolveConfig(raw) {
   if (typeof raw.dataRoot !== 'string' || raw.dataRoot.length === 0 || !isAbsolute(raw.dataRoot)) {
@@ -34,6 +41,7 @@ function resolveConfig(raw) {
     maxPending: raw.maxPending ?? 4,
     maxStreamSeconds: raw.maxStreamSeconds ?? 120,
     segmentPauseMs: raw.segmentPauseMs ?? 1500,
+    autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 10),
     wasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr.wasm', import.meta.url)),
     relaxedWasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr-relaxed.wasm', import.meta.url)),
   }
@@ -87,6 +95,25 @@ function registerStreaming(ctx, worker, config) {
   ctx.inject(['webServer'], (scope) => {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
+      path: '/tinyasr-voice/preferences',
+      handler: async (request, response, peer) => {
+        try {
+          if (request.method !== 'GET') throw httpError(405, 'Method not allowed')
+          if (!peer) throw httpError(401, 'Authentication required')
+          sendJson(response, 200, {
+            autoFinishSeconds: config.autoFinishSeconds,
+            autoLanguages: config.pinnedLanguages,
+            maxAutoLanguages: MAX_AUTO_LANGUAGES,
+            maxDurationSeconds: config.maxStreamSeconds,
+          })
+        } catch (error) {
+          handleRouteError(response, error)
+        }
+      },
+    }))
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
       path: '/tinyasr-voice/stream/start',
       handler: async (request, response, peer) => {
         try {
@@ -97,7 +124,11 @@ function registerStreaming(ctx, worker, config) {
           const maxDurationSeconds = Number.isFinite(requested)
             ? Math.max(1, Math.min(config.maxStreamSeconds, Math.floor(requested)))
             : config.maxStreamSeconds
-          sendJson(response, 200, await worker.streamStart({ owner: peer.id, maxDurationSeconds }))
+          sendJson(response, 200, await worker.streamStart({
+            owner: peer.id,
+            maxDurationSeconds,
+            languages: body.languages,
+          }))
         } catch (error) {
           handleRouteError(response, error)
         }

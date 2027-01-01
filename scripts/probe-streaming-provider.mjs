@@ -58,9 +58,9 @@ async function waitFor(predicate, timeout = 60_000) {
   }
 }
 
-async function stream(name, audio, maxDurationSeconds = 120) {
+async function stream(name, audio, maxDurationSeconds = 120, streamOptions = {}) {
   const started = performance.now()
-  const session = await worker.streamStart({ owner: 'probe', maxDurationSeconds })
+  const session = await worker.streamStart({ owner: 'probe', maxDurationSeconds, ...streamOptions })
   let text = ''
   let partialUpdates = 0
   let resets = 0
@@ -75,6 +75,7 @@ async function stream(name, audio, maxDurationSeconds = 120) {
     if (result.text !== text) { text = result.text; partialUpdates++ }
   }
   const final = await worker.streamFinish(session.id)
+  final.startCandidates = session.candidates
   console.log(name, JSON.stringify({
     language: final.language,
     probability: Number(final.probability?.toFixed(3)),
@@ -91,7 +92,7 @@ async function stream(name, audio, maxDurationSeconds = 120) {
   return final
 }
 
-const english = await stream('stream-en', samples(join(cache, 'jfk-canonical.wav')))
+const english = await stream('stream-en', samples(join(cache, 'jfk-canonical.wav')), 120, { languages: ['en', 'bn'] })
 const bengali = await stream('stream-bn-short', samples(join(cache, 'bn-voice1-16k.wav')))
 const bengaliSamples = samples(join(cache, 'bn-voice1-16k.wav'))
 const bengaliLong = new Float32Array(bengaliSamples.length * 2)
@@ -114,6 +115,9 @@ const banglaThenEnglish = await stream('stream-multilingual-bn-en', concatSample
 
 if (!english.text.toLowerCase().includes('fellow americans')) throw new Error(`English streaming text is wrong: ${english.text}`)
 if (english.language !== 'en') throw new Error(`English was not detected as en: ${english.language}`)
+if (JSON.stringify(english.startCandidates) !== JSON.stringify(['en', 'bn'])) {
+  throw new Error(`Selected Auto languages were not used: ${JSON.stringify(english.startCandidates)}`)
+}
 if (!bengali.text.includes('বাংলায়') || bengali.language !== 'bn') throw new Error(`Bangla streaming text is wrong: ${JSON.stringify(bengali)}`)
 if (!bengali2.text.includes('বাংলায়') || bengali2.language !== 'bn') throw new Error(`Long Bangla streaming text is wrong: ${JSON.stringify(bengali2)}`)
 if (!englishThenBangla.text.includes('fellow Americans') || !englishThenBangla.text.includes('বাংলায়') || englishThenBangla.language !== 'bn') {

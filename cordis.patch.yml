@@ -18,4 +18,5 @@
           - bn
         autoDetect: true
         segmentPauseMs: 1500
+        autoFinishSeconds: 10
         idleTimeoutMs: 15000

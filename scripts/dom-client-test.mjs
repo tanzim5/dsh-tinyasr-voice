@@ -16,6 +16,7 @@ const { window } = dom
 for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'KeyboardEvent', 'DOMException', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true })
 }
+Object.defineProperty(globalThis, 'localStorage', { value: window.localStorage, configurable: true, writable: true })
 
 let lastAudioContext
 let lastWorkletNode
@@ -146,6 +147,8 @@ function makeFixture(options = {}) {
     pushedSamples: 0,
     pushBatches: [],
     startedLanguage: undefined,
+    startLanguages: undefined,
+    preferencesCalls: 0,
     insertedText: undefined,
   }
   const calls = []
@@ -186,9 +189,19 @@ function makeFixture(options = {}) {
   const fetchMock = async (url, init = {}) => {
     const parsed = new URL(url, 'http://localhost')
     calls.push(['fetch', parsed.pathname, init.method ?? 'GET'])
+    if (parsed.pathname === '/tinyasr-voice/preferences') {
+      state.preferencesCalls++
+      return respond(200, {
+        autoFinishSeconds: 10,
+        autoLanguages: ['en', 'bn'],
+        maxAutoLanguages: 8,
+        maxDurationSeconds: state.maxDurationSeconds,
+      })
+    }
     if (parsed.pathname === '/tinyasr-voice/stream/start') {
       state.streamStartCalls++
       state.startedLanguage = state.selection.language
+      state.startLanguages = init.body ? JSON.parse(String(init.body)).languages : undefined
       return respond(200, {
         id: `stream-${state.streamStartCalls}`,
         language: state.selection.language === 'auto' ? 'en' : state.selection.language,
@@ -280,7 +293,18 @@ async function emitChunks(count, value = 0.25) {
   })
 }
 
+async function setInputValue(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  await React.act(async () => {
+    setter.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    input.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+}
+
 async function mainFlow() {
+  window.localStorage.clear()
   const fixture = makeFixture()
   const view = await mountFixture(fixture)
   const { container, unmount } = view
@@ -325,6 +349,18 @@ async function mainFlow() {
     autoSelect.dispatchEvent(new window.Event('change', { bubbles: true }))
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
+  const timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
+  assert(timeoutInput && timeoutInput.value === '10', `auto-finish setting missing or wrong: ${timeoutInput?.value}`)
+  const languageChecks = Array.from(container.querySelectorAll('.tv-lang-check input'))
+  assert(languageChecks.length === 2 && languageChecks.every((input) => input.checked), 'Auto language checkboxes must default to English and Bangla')
+  const bengaliCheck = Array.from(container.querySelectorAll('.tv-lang-check')).find((label) => label.textContent.includes('বাংলা'))?.querySelector('input')
+  assert(bengaliCheck, 'Bangla Auto-language checkbox missing')
+  await React.act(async () => {
+    bengaliCheck.click()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  const storedSelection = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
+  assert(JSON.stringify(storedSelection.autoLanguages) === JSON.stringify(['en']), `Auto language selection was not saved: ${JSON.stringify(storedSelection)}`)
   const closeAuto = container.querySelector('button[aria-label="Close TinyASR language settings"]')
   await React.act(async () => { closeAuto.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle(20)
@@ -346,6 +382,7 @@ async function mainFlow() {
   assert(window.document.activeElement === stop, 'recording must focus the Stop button')
   assert(calls.filter((item) => item[0] === 'prepare').length === 1, 'microphone start must call prepare unconditionally')
   assert(state.streamStartCalls === 1 && state.startedLanguage === 'auto', `stream start did not use auto mode: ${JSON.stringify({ calls: state.streamStartCalls, language: state.startedLanguage })}`)
+  assert(JSON.stringify(state.startLanguages) === JSON.stringify(['en']), `selected Auto languages were not sent: ${JSON.stringify(state.startLanguages)}`)
   assert(mediaConstraints.audio.echoCancellation === false || mediaConstraints.audio.noiseSuppression === false, 'raw microphone constraints were not requested first')
   assert(lastAudioContext.audioWorklet.addModule !== undefined, 'AudioWorklet module was not loaded')
   const timer = container.querySelector('.tv-timer')
@@ -390,6 +427,7 @@ async function mainFlow() {
 }
 
 async function catalogFlow() {
+  window.localStorage.clear()
   const fixture = makeFixture({ catalogFails: 1, catalogDelayMs: 60 })
   const view = await mountFixture(fixture)
   const { container, unmount } = view
@@ -412,6 +450,7 @@ async function catalogFlow() {
 }
 
 async function preparationFailureFlow() {
+  window.localStorage.clear()
   let failPrepare = true
   const fixture = makeFixture({
     initialPhase: 'standby',
@@ -459,6 +498,7 @@ async function preparationFailureFlow() {
 }
 
 async function conflictAndTimerFlow() {
+  window.localStorage.clear()
   const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 5, finalText: 'Keep me' })
   const view = await mountFixture(fixture, [false, false, true])
   const { container, unmount } = view
@@ -505,9 +545,62 @@ async function conflictAndTimerFlow() {
   await unmount()
 }
 
+async function settingsFlow() {
+  window.localStorage.clear()
+  const fixture = makeFixture({ initialPhase: 'ready' })
+  const view = await mountFixture(fixture)
+  const { container, unmount } = view
+  await settle(30)
+  const languageButton = container.querySelector('button[aria-label^="Change TinyASR language"]')
+  await React.act(async () => { languageButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+  await settle(10)
+  let timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
+  assert(timeoutInput && timeoutInput.value === '10', `default auto-finish setting wrong: ${timeoutInput?.value}`)
+  await setInputValue(timeoutInput, '5')
+  let stored = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
+  assert(stored.autoFinishSeconds === 5, `auto-finish seconds were not saved: ${JSON.stringify(stored)}`)
+  timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
+  await setInputValue(timeoutInput, '0')
+  stored = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
+  assert(stored.autoFinishSeconds === 0, `auto-finish off setting was not saved: ${JSON.stringify(stored)}`)
+  assert(fixture.state.preferencesCalls >= 1, 'Host preference defaults were not requested')
+  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 10, savedSeconds: 5, off: 0, autoLanguageCount: stored.autoLanguages.length }))
+  await unmount()
+}
+
+async function autoFinishFlow() {
+  window.localStorage.clear()
+  window.localStorage.setItem('dsh-tinyasr-voice.settings.v1', JSON.stringify({ autoFinishSeconds: 2, autoLanguages: ['en', 'bn'] }))
+  const fixture = makeFixture({ initialPhase: 'ready', finalText: 'Inserted automatically after silence.' })
+  const view = await mountFixture(fixture)
+  const { container, unmount } = view
+  await settle(30)
+  const mic = container.querySelector('button[aria-label^="Dictate locally with TinyASR"]')
+  await React.act(async () => {
+    mic.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  })
+  await settle(10)
+  assert(container.querySelector('[data-tinyasr-phase="recording"]'), 'auto-finish flow did not start recording')
+  assert(fixture.state.finishCalls === 0, 'auto-finish fired before any transcript text arrived')
+  await emitChunks(8)
+  await settle(40)
+  const panel = window.document.body.querySelector('.tv-live-panel')
+  assert(panel?.querySelector('.tv-live-body')?.textContent === 'Hello from TinyASR.', 'auto-finish flow did not receive live text')
+  await settle(2350)
+  assert(fixture.state.finishCalls === 1, `auto-finish did not stop after the configured silence: ${fixture.state.finishCalls}`)
+  assert(fixture.state.insertedText === fixture.state.finalText, `auto-finish did not insert the final text: ${fixture.state.insertedText}`)
+  assert(container.querySelector('.tv-idle'), 'auto-finish did not return the control to idle')
+  assert(panel.style.display === 'none', 'auto-finish did not hide the live transcript panel')
+  console.log('AUTO-FINISH:', JSON.stringify({ seconds: 2, finishCalls: fixture.state.finishCalls, inserted: true }))
+  await unmount()
+}
+
 await mainFlow()
 await catalogFlow()
 await preparationFailureFlow()
 await conflictAndTimerFlow()
+await settingsFlow()
+await autoFinishFlow()
 for (const dispose of effectDisposers.splice(0)) dispose()
 console.log('ALL CLIENT FLOWS PASSED')

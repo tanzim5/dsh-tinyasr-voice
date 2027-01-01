@@ -397,6 +397,16 @@ async function mainFlow() {
   assert(container.querySelector('.tv-glyph')?.textContent === '✓', 'ready glyph missing')
   assert(idleMic().getAttribute('aria-label').includes('Ready on this device'), 'idle microphone aria-label lacks ready status')
 
+  const originalGetRect = window.HTMLElement.prototype.getBoundingClientRect
+  window.HTMLElement.prototype.getBoundingClientRect = function fakeComposerRect() {
+    if (this.classList?.contains('tv-row')) {
+      return { x: 300, y: 500, left: 300, top: 500, right: 800, bottom: 540, width: 500, height: 40, toJSON() {} }
+    }
+    if (this.matches?.('button[aria-label="Cancel TinyASR recording"]')) {
+      return { x: 310, y: 508, left: 310, top: 508, right: 338, bottom: 536, width: 28, height: 28, toJSON() {} }
+    }
+    return originalGetRect.call(this)
+  }
   await React.act(async () => {
     idleMic().dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -432,9 +442,12 @@ async function mainFlow() {
   assert(loudScale > quietScale + 0.15, `waveform did not react to audio level: quiet=${quietScale} loud=${loudScale}`)
   const panel = window.document.body.querySelector('.tv-live-panel')
   assert(panel && panel.style.display === 'block', 'live transcript panel did not appear during recording')
+  assert(panel.style.transform === 'none' && panel.style.left === '320px', `live panel must be centered over the TinyASR row, got left=${panel.style.left} transform=${panel.style.transform}`)
+  assert(panel.style.bottom === '278px', `live panel must sit above the TinyASR row, got bottom=${panel.style.bottom}`)
   assert(panel.querySelector('.tv-live-body')?.textContent === 'Hello', `live partial text missing: ${panel.textContent}`)
   assert(panel.querySelector('.tv-live-lang')?.textContent.includes('English'), 'live panel language missing')
   assert(state.pushedSamples === 2560, `first audio batch was not streamed: ${state.pushedSamples}`)
+  window.HTMLElement.prototype.getBoundingClientRect = originalGetRect
 
   // Switching apps fires blur and visibilitychange. Capture and streaming must survive both.
   window.dispatchEvent(new window.Event('blur'))

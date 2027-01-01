@@ -745,9 +745,9 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       .tv-wave-bar { display: block; width: 2.5px; height: 16px; border-radius: 999px; background: var(--dsw-alias-brand-primary); transform-origin: center; transform: scaleY(.18); opacity: .5; will-change: transform, opacity; }
       .tv-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); animation: tv-spin .8s linear infinite; flex: 0 0 auto; box-sizing: border-box; }
       .tv-timer { font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap; }
-      .tv-live-panel { position: fixed; z-index: 1000; box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: 180px; overflow: hidden auto; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.5; }
-      .tv-live-head { display: flex; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 11px; margin-bottom: 4px; }
-      .tv-live-lang { color: var(--dsw-alias-brand-primary); font-weight: 600; text-align: right; }
+      .tv-live-panel { position: fixed; z-index: 1000; box-sizing: border-box; width: min(460px, calc(100vw - 24px)); max-height: 190px; overflow: hidden auto; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l1); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 24%, var(--dsw-alias-border-l1)); border-radius: 14px; background: var(--dsw-alias-bg-layer-1); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, var(--dsw-alias-brand-primary) 8%); color: var(--dsw-alias-label-primary); box-shadow: 0 12px 32px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04); backdrop-filter: blur(14px) saturate(1.15); font-size: 13px; line-height: 1.55; }
+      .tv-live-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 600; letter-spacing: .035em; text-transform: uppercase; margin-bottom: 7px; }
+      .tv-live-lang { color: var(--dsw-alias-brand-primary); font-weight: 600; text-align: right; text-transform: none; letter-spacing: .01em; line-height: 1.35; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, var(--dsw-alias-border-l1)); background: transparent; background: color-mix(in srgb, var(--dsw-alias-brand-primary) 11%, transparent); }
       .tv-live-body { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
       .tv-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       @keyframes tv-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
@@ -789,6 +789,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const stopButtonRef = useRef(null)
       const recordAgainButtonRef = useRef(null)
       const livePanelRef = useRef(null)
+      const rowRef = useRef(null)
       finishAvailableRef.current = phase === 'recording' && activeRef.current !== undefined && !activeRef.current.finishing
 
       const refreshCatalog = useCallback(async () => {
@@ -936,13 +937,26 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           element.style.display = 'none'
           return
         }
-        const anchor = cancelButtonRef.current || micButtonRef.current
-        const rectangle = anchor?.getBoundingClientRect?.()
-        element.style.left = '50%'
-        element.style.transform = 'translateX(-50%)'
-        element.style.bottom = rectangle && rectangle.width > 0
-          ? `${Math.max(8, window.innerHeight - rectangle.top + 8)}px`
-          : '140px'
+        const reposition = () => {
+          const anchor = cancelButtonRef.current || micButtonRef.current
+          const rectangle = anchor?.getBoundingClientRect?.()
+          const rowRectangle = rowRef.current?.getBoundingClientRect?.()
+          const viewportWidth = window.innerWidth || 0
+          const panelWidth = Math.min(460, Math.max(0, viewportWidth - 24))
+          const centered = rowRectangle && rowRectangle.width > 0
+            ? rowRectangle.left + rowRectangle.width / 2
+            : viewportWidth / 2
+          const left = Math.min(Math.max(centered - panelWidth / 2, 12), Math.max(12, viewportWidth - panelWidth - 12))
+          element.style.left = `${Math.round(left)}px`
+          element.style.transform = 'none'
+          const top = rowRectangle && rowRectangle.height > 0
+            ? rowRectangle.top
+            : rectangle?.top
+          element.style.bottom = top && window.innerHeight
+            ? `${Math.max(8, window.innerHeight - top + 10)}px`
+            : '140px'
+        }
+        reposition()
         element.textContent = ''
         const header = document.createElement('div')
         header.className = 'tv-live-head'
@@ -960,6 +974,16 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         body.textContent = liveText || (phase === 'transcribing' ? tr('liveTranscribing') : tr('liveListening'))
         element.append(header, body)
         element.style.display = 'block'
+        window.addEventListener('resize', reposition)
+        let observer
+        if (typeof ResizeObserver === 'function' && rowRef.current) {
+          observer = new ResizeObserver(reposition)
+          observer.observe(rowRef.current)
+        }
+        return () => {
+          window.removeEventListener('resize', reposition)
+          observer?.disconnect()
+        }
       }, [phase, liveText, liveLanguage, liveProbability, tr])
 
       const cancel = useCallback(() => {
@@ -1517,7 +1541,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
 
       return h(React.Fragment, null,
         h('style', null, CSS),
-        h('div', { className: 'tv-row', 'data-tinyasr-phase': phase },
+        h('div', { className: 'tv-row', 'data-tinyasr-phase': phase, ref: rowRef },
           h('button', {
             type: 'button',
             className: 'tv-icon-btn',

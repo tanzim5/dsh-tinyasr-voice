@@ -33,6 +33,10 @@ composer microphone with:
   **Voice waveform** (default), **Pulse dot**, or **Hidden**. Reduced-motion preference replaces the wobble with a
   steady level meter. The Stop button is a slim rounded pill with a compact red stop glyph, subtle tinted hover
   and press feedback.
+- **Composer-aligned live transcript**: the floating live-transcript panel is centered over the active TinyASR
+  recording row (not over the whole window), so it stays aligned with the composer even when a sidebar is open
+  or the chat pane is narrow. It repositions on window resize and composer/row resize, sits just above the row,
+  and uses a modern glass surface with a subtle brand-tinted border and a rounded language/confidence badge.
 - **Memory-conscious runtime**: relaxed-SIMD TinyASR runs in one Node `worker_threads` worker. Only one model is
   loaded at a time; models are decompressed directly into WebAssembly memory (no second JS copy); the loaded
   model and WASM heap are reclaimed by terminating the worker after 15 seconds idle (`idleTimeoutMs`). The
@@ -299,7 +303,9 @@ the streaming routes.
   and returned to idle without a Stop click, and a registered `tinyasr.finish` command with no default binding
   that finished and inserted while recording. A five-bar waveform is the default recording indicator and its bar
   heights increase when louder PCM chunks arrive; the pulse-dot option renders only the dot, Hidden renders
-  neither, and all three choices save through preferences. The Stop button carries the compact stop glyph. The
+  neither, and all three choices save through preferences. The floating live panel centers over the active
+  TinyASR row (verified at left 320px for a simulated 500px-wide row centered at 550px in a 1024px viewport) and
+  sits 10px above it, with no legacy translateX transform. The Stop button carries the compact stop glyph. The
   start request carried the selected Auto language list and no `maxDurationSeconds`; first-run Auto-finish
   defaults to 6 s.
 - `node scripts/test-preferences.mjs` passes against a fake DSH storage hub: first-run defaults (6 s Auto-finish),

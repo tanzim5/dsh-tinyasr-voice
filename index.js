@@ -16,7 +16,7 @@ export const Config = z.object({
   dataRoot: z.string().required(),
   language: z.string().default('en'),
   pinnedLanguages: z.array(z.string()).default([...PINNED_LANGUAGES]),
-  autoLanguages: z.array(z.string()).default([...PINNED_LANGUAGES]).volatile(),
+  autoLanguages: z.array(z.string()).default([...PINNED_LANGUAGES]),
   autoDetect: z.boolean().default(true),
   modelOrigins: z.array(z.string()).default([...MODEL_ORIGINS]),
   prepareTimeoutMs: z.natural().min(1).default(15 * 60_000),
@@ -25,7 +25,7 @@ export const Config = z.object({
   maxPending: z.natural().min(1).default(4),
   maxStreamSeconds: z.natural().min(1).default(120),
   segmentPauseMs: z.natural().min(250).max(60_000).default(1500),
-  autoFinishSeconds: z.natural().min(0).max(120).default(10).volatile(),
+  autoFinishSeconds: z.natural().min(0).max(120).default(10),
 })
 
 function normalizeAutoFinishSeconds(value) {
@@ -45,6 +45,68 @@ function normalizeAutoLanguages(value, fallback = PINNED_LANGUAGES) {
   if (!Array.isArray(value)) return [...fallback]
   const languages = [...new Set(value)].filter((code) => typeof code === 'string' && SUPPORTED_LANGUAGES.includes(code))
   return languages.length > 0 ? languages : [...fallback]
+}
+
+function createPreferenceStore(ctx, config) {
+  let unitPromise
+  let writeChain = Promise.resolve()
+  async function openUnit() {
+    if (!unitPromise) {
+      const pending = (async () => {
+        const storage = ctx.get('storage')
+        if (!storage) throw new Error('DSH storage is unavailable')
+        const names = storage.backend.names()
+        const name = names.includes('json') ? 'json' : names.find((candidate) => storage.backend.get(candidate).kv)
+        const backend = name ? storage.backend.get(name) : undefined
+        if (!backend?.kv) throw new Error('No DSH key-value storage backend is available')
+        return await backend.kv.open({
+          name: 'tinyasr_voice',
+          version: 1,
+          tables: ['preferences'],
+          hasGlobal: false,
+          layout: 'single',
+        })
+      })()
+      unitPromise = pending
+      pending.catch(() => {
+        if (unitPromise === pending) unitPromise = undefined
+      })
+    }
+    return await unitPromise
+  }
+  async function read() {
+    const unit = await openUnit()
+    const snapshot = await unit.loadAll()
+    const stored = snapshot.tables.preferences?.settings
+    return {
+      autoFinishSeconds: normalizeAutoFinishSeconds(stored?.autoFinishSeconds ?? config.autoFinishSeconds),
+      autoLanguages: normalizeAutoLanguages(stored?.autoLanguages ?? config.autoLanguages, config.pinnedLanguages),
+    }
+  }
+  async function write(patch) {
+    const pending = writeChain.then(async () => {
+      const current = await read()
+      const next = {
+        autoFinishSeconds: patch.autoFinishSeconds ?? current.autoFinishSeconds,
+        autoLanguages: patch.autoLanguages ?? current.autoLanguages,
+      }
+      const unit = await openUnit()
+      await unit.putRecord('preferences', 'settings', next)
+      return next
+    })
+    writeChain = pending.catch(() => {})
+    return await pending
+  }
+  async function dispose() {
+    if (!unitPromise) return
+    try {
+      const unit = await unitPromise
+      await unit.close()
+    } catch {
+      // A storage unit that never opened has nothing to release.
+    }
+  }
+  return { read, write, dispose }
 }
 
 function resolveConfig(raw) {
@@ -73,19 +135,11 @@ function resolveConfig(raw) {
     maxPending: raw.maxPending ?? 4,
     maxStreamSeconds: raw.maxStreamSeconds ?? 120,
     segmentPauseMs: raw.segmentPauseMs ?? 1500,
+    autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 10),
+    autoLanguages: normalizeAutoLanguages(raw.autoLanguages, pinnedList),
     wasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr.wasm', import.meta.url)),
     relaxedWasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr-relaxed.wasm', import.meta.url)),
   }
-  Object.defineProperties(resolved, {
-    autoFinishSeconds: {
-      enumerable: true,
-      get: () => normalizeAutoFinishSeconds(configValue(raw.autoFinishSeconds) ?? 10),
-    },
-    autoLanguages: {
-      enumerable: true,
-      get: () => normalizeAutoLanguages(configValue(raw.autoLanguages), pinnedList),
-    },
-  })
   return resolved
 }
 
@@ -133,7 +187,7 @@ function handleRouteError(response, error) {
   sendJson(response, status, { error: message })
 }
 
-function registerStreaming(ctx, worker, config, entryId) {
+function registerStreaming(ctx, worker, config, preferences) {
   ctx.inject(['webServer'], (scope) => {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
@@ -142,11 +196,13 @@ function registerStreaming(ctx, worker, config, entryId) {
         try {
           if (!peer) throw httpError(401, 'Authentication required')
           if (request.method === 'GET') {
-            sendJson(response, 200, {
-              autoFinishSeconds: config.autoFinishSeconds,
-              autoLanguages: config.autoLanguages,
-              maxDurationSeconds: config.maxStreamSeconds,
-            })
+            let current
+            try {
+              current = await preferences.read()
+            } catch (error) {
+              throw httpError(500, `Could not load TinyASR settings: ${error instanceof Error ? error.message : String(error)}`)
+            }
+            sendJson(response, 200, { ...current, maxDurationSeconds: config.maxStreamSeconds })
             return
           }
           if (request.method !== 'POST') throw httpError(405, 'Method not allowed')
@@ -171,14 +227,13 @@ function registerStreaming(ctx, worker, config, entryId) {
             patch.autoLanguages = languages
           }
           if (Object.keys(patch).length === 0) throw httpError(400, 'No TinyASR preferences were supplied')
-          const settings = ctx.get('settings')
-          if (!entryId || !settings) throw httpError(503, 'TinyASR settings cannot be saved in this DSH profile')
-          await settings.update(entryId, patch)
-          sendJson(response, 200, {
-            autoFinishSeconds: config.autoFinishSeconds,
-            autoLanguages: config.autoLanguages,
-            maxDurationSeconds: config.maxStreamSeconds,
-          })
+          let saved
+          try {
+            saved = await preferences.write(patch)
+          } catch (error) {
+            throw httpError(500, `Could not save TinyASR settings: ${error instanceof Error ? error.message : String(error)}`)
+          }
+          sendJson(response, 200, { ...saved, maxDurationSeconds: config.maxStreamSeconds })
         } catch (error) {
           handleRouteError(response, error)
         }
@@ -277,7 +332,7 @@ function registerStreaming(ctx, worker, config, entryId) {
  */
 export function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
-  const entryId = ctx.fiber?.entry?.options?.id
+  const preferences = createPreferenceStore(ctx, config)
   const store = new ArtifactStore(config.dataRoot, {
     origins: config.modelOrigins,
     pinnedLanguages: config.pinnedLanguages,
@@ -306,8 +361,9 @@ export function apply(ctx, rawConfig = {}) {
     return async () => {
       const removing = unregister()
       await worker.dispose()
+      await preferences.dispose()
       await removing
     }
   })
-  registerStreaming(ctx, worker, config, entryId)
+  registerStreaming(ctx, worker, config, preferences)
 }

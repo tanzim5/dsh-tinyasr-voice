@@ -94,8 +94,9 @@ Auto mode uses the languages ticked in its settings panel. English and Bangla ar
 number of languages DSH supports. Selected packs that are not cached yet are downloaded, verified and cached
 under `<DSH_HOME>/speech-to-text/tinyasr/models` on the first recording that needs them. Untick a language to
 keep it out of Auto while retaining its cached files. The machine-wide defaults remain the Host's
-`pinnedLanguages` (English and Bangla in the bundled patch). The ticked list is saved in the DSH profile entry
-`speech-to-text-tinyasr`; it is not browser-local storage.
+`pinnedLanguages` (English and Bangla in the bundled patch). The ticked list and the auto-finish timeout are
+saved through DSH's server-side storage service in the `tinyasr_voice` key-value unit (the JSON backend keeps it
+at `<DSH_HOME>/storages/tinyasr_voice.json`), not in browser-local storage and not in the profile patch.
 
 Speak a sentence, then leave about 1.5 seconds of silence before the next sentence. After that pause the finished
 sentence is finalized and its session, audio and recognition state are released; the next sentence begins with a
@@ -108,10 +109,10 @@ checks at about 1.5, 2.5, 5, 10 and 20 seconds of segment speech; a confident ch
 segment in the new pack. Pausing after each sentence gives the most deterministic result. The pause threshold is
 the Host plugin's `segmentPauseMs` setting (default `1500`). This is separate from **Auto-finish after silence**:
 the sentence pause switches language and continues listening; the auto-finish timer (default 10 s) stops the
-recording and inserts the transcript. The auto-finish value and the Auto language list are volatile fields of
-the DSH profile entry `speech-to-text-tinyasr`: changing them in TinyASR settings updates that profile config in
-place without restarting the provider. The keyboard-shortcut binding itself belongs to DSH's own
-shortcut service, which stores per-device overrides using DSH's normal keyboard-shortcut persistence.
+recording and inserts the transcript. The auto-finish value and the Auto language list are saved through the
+Host's DSH storage unit: changing them in TinyASR settings survives reloads and restarts
+without editing the profile config. The keyboard-shortcut binding itself belongs to DSH's own shortcut service,
+which stores per-device overrides using DSH's normal keyboard-shortcut persistence.
 
 ## Languages and models
 
@@ -149,10 +150,12 @@ INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rej
   binary little-endian float32 PCM chunks (16 kHz mono), ~10 KiB per 160 ms batch. Each session is owned by the
   authenticated peer and expires automatically; request body size and total audio duration are bounded.
   `/stream/start` accepts the Auto language selection, `GET /tinyasr-voice/preferences` supplies the current
-  Auto languages and auto-finish timeout, and `POST /tinyasr-voice/preferences` validates and saves them through
-  DSH's `settings.update`. The Host fields `autoLanguages` and `autoFinishSeconds` are declared `.volatile()` in
-  the plugin's Config, so the profile write updates them in place without restarting the provider. All routes
-  require the same authenticated same-origin peer as the streaming routes.
+  Auto languages and auto-finish timeout, and `POST /tinyasr-voice/preferences` validates a patch and saves it
+  durably through DSH's server-side storage hub. The Host opens the `tinyasr_voice` key-value unit lazily (record
+  `settings` in table `preferences`), prefers the `json` backend when registered, and serializes concurrent
+  read-modify-write saves. The bundle's `autoLanguages` and `autoFinishSeconds` Config fields supply first-run
+  defaults; saved preferences take precedence over them. The storage unit is closed when the plugin is removed.
+  All routes require the same authenticated same-origin peer as the streaming routes.
 - **TinyASR live session**: `tinyasr_session_new(..., clock, beam=1, low_cpu=1)` with `tinyasr_session_push`
   events (`commit`, `partial`, `replace`). The real WASM monotonic clock lets TinyASR throttle full-context
   re-decodes to keep up; streaming text is greedy and final/full-context passes use the configured beam.
@@ -204,7 +207,8 @@ The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.4.0). Its patch:
 The Host provider registers id `tinyasr-local` and lists `auto` plus all supported language codes. It runs
 TinyASR's official WASM in a Node `worker_threads` worker; it does not invoke Python, a compiler, a cloud API, or
 DeepSeek's ASR endpoint. The Host Config uses `@deepseek-ai/schemastery` (one runtime dependency) for schema
-validation and volatile-field projection. The client entry injects `remote`, `slots`, `locale`, and `shortcuts`;
+validation and defaults. Saved preferences live in DSH's `tinyasr_voice` storage unit rather than in the profile
+config. The client entry injects `remote`, `slots`, `locale`, and `shortcuts`;
 it mounts the speech Remote, registers the `tinyasr.finish` command with DSH's shortcut service (defaults `{}`),
 registers in `conversation.input.activity` at priority `-10` with locale namespace `tinyasr-voice`, and requests
 microphone PCM through `AudioContext` + an inline `AudioWorklet` resampler. The stock client plugin stays loaded
@@ -240,11 +244,13 @@ the streaming routes.
   silence between languages.
 - **Auto languages have no fixed count limit.** English and Bangla are selected by default even if you only speak
   one of them; selected packs download on first use and Auto works offline afterwards. The Auto-finish value and
-  the ticked Auto languages are saved in the DSH profile entry `speech-to-text-tinyasr` via `settings.update`;
-  they are not stored in browser local storage. The keyboard-shortcut binding is owned by DSH's shortcut service
-  and follows its per-device persistence (Web origin storage or Desktop's `keybindings.json`), independently of
-  the profile config. The multi-select applies to composer streaming, not the legacy whole-file `transcribe`
-  fallback.
+  the ticked Auto languages are saved through DSH's Host storage service in the `tinyasr_voice` key-value unit
+  (`<DSH_HOME>/storages/tinyasr_voice.json` with the JSON backend); they are not stored in browser local storage
+  and are not written into the profile patch. If no key-value storage backend is mounted, the preferences routes
+  report an explicit error and the client keeps its previous values. The keyboard-shortcut binding is owned by
+  DSH's shortcut service and follows its per-device persistence (Web origin storage or Desktop's
+  `keybindings.json`), independently of the plugin's storage unit. The multi-select applies to composer
+  streaming, not the legacy whole-file `transcribe` fallback.
 - Recognition runs locally; accuracy varies by language/script and audio quality. The language menu combines every
   pack offered by the model repository; a row does not claim equal accuracy in every script or dialect. See the
   upstream model card for benchmark details.
@@ -293,9 +299,10 @@ the streaming routes.
 
 ## Development
 
-The published package is installed in the desktop profile from its pinned Git commit. For local development,
-link the workspace package through DSH's plugin manager; Host edits then take effect when DSH recomposes the row
-and client-only edits reach an open page through client-hmr. A page refresh is the fallback.
+The published package is installed in the desktop profile from its pinned Git commit. Reinstall the pinned Git
+commit with DSH's plugin manager to pick up Host changes. Avoid `link:`-installing this workspace into a profile
+you later uninstall: pnpm resolves links through junctions, and removing the linked package can follow them into
+the workspace's `node_modules`/`.cache` and Git metadata. Installing from Git keeps the workspace untouched.
 
 ```powershell
 # Refresh the pinned upstream language catalog and TinyLID/model metadata (network needed).
@@ -312,6 +319,9 @@ node --expose-gc scripts/measure-memory.mjs
 
 # Client behavior/UX flow test (needs .cache/harness jsdom + React install).
 node scripts/dom-client-test.mjs
+
+# Host preference storage tests using a fake DSH storage backend (no network or live profile writes).
+node scripts/test-preferences.mjs
 ```
 
 Runtime files are `index.js`, `client.js`, `src/{catalog,downloads,recognizer,worker}.js`,

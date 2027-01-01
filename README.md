@@ -212,7 +212,7 @@ pack is roughly 28–38 MiB.
 
 ## Integration details
 
-The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.6.0). Its patch:
+The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.6.1). Its patch:
 
 1. overrides the `speech-to-text` selection to `defaultProvider: tinyasr-local`, language `auto`, and puts
    `tinyasr-local` first in `autoOrder`;
@@ -317,14 +317,15 @@ the streaming routes.
   key-value facet is unavailable. The same `tinyasr_voice` descriptor was also run against DSH 0.4.0-rc.2's real
   `JsonStorageBackend` in a temporary directory: it wrote `tinyasr_voice.json` with
   `tables.preferences.settings`, rejected a double-open, and read the saved values back after reopening.
-- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.6.0` installed from pinned Git commit
-  `d9df96c3543b96b91a4c6839aa89c65736129701`; the installed Host/client manifest files matched the committed
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.6.1` installed from pinned Git commit
+  `fbe2923fe4b630773fff468b464937df8a4498b8`; the installed Host/client manifest files matched the committed
   Git blobs, and the Host Config schema reported `autoFinishSeconds` default `6`, `recordingIndicator` default
   `waveform` (choices `waveform`, `dot`, `off`) and no `maxStreamSeconds` field. Both
   `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. DSH
   storage contained `autoFinishSeconds: 6` and the configured Auto languages; with no saved indicator override,
   the new default waveform applies. All temporary diagnostics and probe routes were removed (they return 404).
-- The finished 0.6.0 recording state (animated waveform reacting to live voice and the restyled Stop pill) was
+- The finished 0.6.1 recording state (animated waveform reacting to live voice, restyled Stop pill and
+  composer-centered live transcript glass panel) was
   not captured through live microphone capture in this session. Its DOM, level reactivity and option switching
   are covered by the jsdom/React suite above; live visual rendering and physical microphone/OS app-switch testing
   should still be confirmed once in DSH. Please refresh or reopen the DSH window to load the new client bundle.

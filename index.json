@@ -7,7 +7,7 @@
     {
       "name": "@tanzim5/dsh-tinyasr-voice",
       "title": "TinyASR local voice",
-      "description": "Local, real-time multilingual dictation in the DSH composer. Auto recognizes the language packs selected in settings (English and Bangla by default, no fixed limit); pause about 1.5 seconds after a sentence to switch languages while keeping earlier sentences. Auto-finish inserts the transcript after a configurable silence timeout (default 10 seconds; 0 turns it off), and a configurable DSH shortcut with no default binding can finish dictation. Audio never leaves your machine.",
+      "description": "Local, real-time multilingual dictation in the DSH composer. Auto recognizes the language packs selected in settings (English and Bangla by default, no fixed limit); pause about 1.5 seconds after a sentence to switch languages while keeping earlier sentences. Recording has no fixed time limit. Auto-finish inserts the transcript after a configurable silence timeout (default 6 seconds; 0 turns it off), and a configurable DSH shortcut with no default binding can finish dictation. Audio never leaves your machine.",
       "icon": "https://raw.githubusercontent.com/tanzim5/dsh-tinyasr-voice/4add110a1475e4d3d0d4ca6670ade0b7035b0ec0/icon.svg",
       "author": "Tanzim",
       "homepage": "https://github.com/tanzim5/dsh-tinyasr-voice#readme",
@@ -31,6 +31,18 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1798792580,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/tanzim5/dsh-tinyasr-voice",
+            "commit": "f30339e94f59edfec42f353d72b77d3f80fed276"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.2"
+          }
+        },
         {
           "version": "0.4.0",
           "publishTimestamp": 1798763619,

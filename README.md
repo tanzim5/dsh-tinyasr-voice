@@ -258,17 +258,15 @@ the streaming routes.
   cancel, visible 2:00/5-second timer and auto-stop warning, repeated draft-conflict re-announcement, saving
   Auto-finish 5 s / off and the Auto-language ticks, and a 2 s auto-finish that stopped, inserted, and returned
   to idle without a Stop click. The start request carried the selected Auto language list.
-- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.2.0` installed in the desktop profile and the
-  composer activity slot active at priority `-10` with the stock entry inactive. The live client module graph
-  contained the renamed bundle, and its served browser bundle matched the local client bytes plus the loader's
-  source-map trailer; it contained `Auto (multilingual)` and the new factory id. An earlier authenticated client
-  probe received HTTP 200 from `/tinyasr-voice/stream/start` with `candidates: ["en", "bn"]` and HTTP 200 from
-  cancel; after the final recomposition an unauthenticated request to the same route is rejected with 401. A
-  live Host streaming probe transcribed JFK through the auto session exactly (detected `en`, probability ~0.88)
-  and the worker was reclaimed after the 15 s idle window (`workerRunning: false`, phase `standby`). The final
-  multilingual segmentation and memory behavior were then verified by the provider probes above using the same
-  cached model files. All temporary diagnostic endpoints and probe code were removed
-  (`/tinyasr-diagnostic` and `/tinyasr-client-graph` both return 404).
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.3.0` installed from its pinned Git commit and
+  the composer activity slot active at priority `-10` with the stock entry inactive. The live client module URL
+  was read from a temporary probe, and that served bundle matched the local client bytes plus the loader's
+  source-map trailer; it contained `Auto-finish after silence`, `Auto languages`, and the factory id. Both
+  `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. The
+  0.2.0 live Host probe transcribed JFK through the auto session exactly (detected `en`, probability ~0.88) and
+  reclaimed the worker after 15 s idle; the 0.3.0 auto-finish/language-selection behavior was verified by the
+  client and Host provider probes above using the same cached model files. All temporary diagnostics and probe
+  routes were removed (they return 404).
 - Live visual rendering and physical microphone/OS app-switch testing were not available in this session
   (computer-use access was denied and no audio input device was supplied). Please confirm the rendered live
   panel/toolbar and real microphone behavior once in DSH; the programmatic streaming and service tests above are

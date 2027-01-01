@@ -283,15 +283,20 @@ the streaming routes.
   that stopped, inserted, and returned to idle without a Stop click, and a registered `tinyasr.finish` command
   with no default binding that finished and inserted while recording. The start request carried the selected
   Auto language list.
-- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.3.0` installed from its pinned Git commit and
-  the composer activity slot active at priority `-10` with the stock entry inactive. The live client module URL
-  was read from a temporary probe, and that served bundle matched the local client bytes plus the loader's
-  source-map trailer; it contained `Auto-finish after silence`, `Auto languages`, and the factory id. Both
-  `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. The
-  0.2.0 live Host probe transcribed JFK through the auto session exactly (detected `en`, probability ~0.88) and
-  reclaimed the worker after 15 s idle; the 0.3.0 auto-finish/language-selection behavior was verified by the
-  client and Host provider probes above using the same cached model files. All temporary diagnostics and probe
-  routes were removed (they return 404).
+- `node scripts/test-preferences.mjs` passes against a fake DSH storage hub: first-run defaults, timeout saves
+  including off, a 12-language Auto selection (above the removed eight-pack cap), deduplication, validation
+  errors that leave saved state unchanged, serialized concurrent read-modify-write saves, persistence across
+  plugin dispose/recreate, 401 for unauthenticated reads/writes, and explicit 500s when storage or its
+  key-value facet is unavailable. The same `tinyasr_voice` descriptor was also run against DSH 0.4.0-rc.2's real
+  `JsonStorageBackend` in a temporary directory: it wrote `tinyasr_voice.json` with
+  `tables.preferences.settings`, rejected a double-open, and read the saved values back after reopening.
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.4.0` installed from pinned Git commit
+  `3f0348004f7993ecc163e6d183c63f290ca96f7a`; the installed files matched the committed Git blobs, the Host
+  entry reported Config status `schema` with `@deepseek-ai/schemastery` installed, and the composer activity slot
+  was active at priority `-10` with the stock entry inactive. Both `/tinyasr-voice/preferences` and
+  `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. A live authenticated browser save was
+  not performed in this environment; persistence is covered by the Host tests and real-backend test above. All
+  temporary diagnostics and probe routes were removed (they return 404).
 - Live visual rendering and physical microphone/OS app-switch testing were not available in this session
   (computer-use access was denied and no audio input device was supplied). Please confirm the rendered live
   panel/toolbar and real microphone behavior once in DSH; the programmatic streaming and service tests above are

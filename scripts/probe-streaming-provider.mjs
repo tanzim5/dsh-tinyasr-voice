@@ -36,7 +36,6 @@ const config = {
   inferenceTimeoutMs: 60_000,
   idleTimeoutMs: 1000,
   maxPending: 4,
-  maxStreamSeconds: 120,
   wasmPath: join(root, 'vendor', 'tinyasr', 'tinyasr.wasm'),
   relaxedWasmPath: join(root, 'vendor', 'tinyasr', 'tinyasr-relaxed.wasm'),
 }
@@ -58,9 +57,9 @@ async function waitFor(predicate, timeout = 60_000) {
   }
 }
 
-async function stream(name, audio, maxDurationSeconds = 120, streamOptions = {}) {
+async function stream(name, audio, streamOptions = {}) {
   const started = performance.now()
-  const session = await worker.streamStart({ owner: 'probe', maxDurationSeconds, ...streamOptions })
+  const session = await worker.streamStart({ owner: 'probe', ...streamOptions })
   let text = ''
   let partialUpdates = 0
   let resets = 0
@@ -92,7 +91,7 @@ async function stream(name, audio, maxDurationSeconds = 120, streamOptions = {})
   return final
 }
 
-const english = await stream('stream-en', samples(join(cache, 'jfk-canonical.wav')), 120, { languages: ['en', 'bn'] })
+const english = await stream('stream-en', samples(join(cache, 'jfk-canonical.wav')), { languages: ['en', 'bn'] })
 const bengali = await stream('stream-bn-short', samples(join(cache, 'bn-voice1-16k.wav')))
 const bengaliSamples = samples(join(cache, 'bn-voice1-16k.wav'))
 const bengaliLong = new Float32Array(bengaliSamples.length * 2)

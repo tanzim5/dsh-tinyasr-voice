@@ -108,7 +108,7 @@ window.__ModuleLoader__.load({
   "ku-Sorani": "Kurdish (Sorani)"
 }
     const NS = 'tinyasr-voice'
-    const DEFAULT_AUTO_FINISH_SECONDS = 10
+    const DEFAULT_AUTO_FINISH_SECONDS = 6
     const MIN_AUTO_FINISH_SECONDS = 2
     const MAX_AUTO_FINISH_SECONDS = 120
     const DEFAULT_AUTO_LANGUAGES = ['en', 'bn']
@@ -148,13 +148,11 @@ window.__ModuleLoader__.load({
       loaded: 'Loaded on this device',
       requesting: 'Starting the microphone...',
       listeningSwitch: 'Listening... you can switch apps',
-      listeningAutoStop: 'Listening... you can switch apps. Auto-stopping in {seconds}s',
       listeningWithError: 'Listening... you can switch apps · {message}',
       transcribingLocal: 'TinyASR is transcribing on this device...',
       transcribingWithStatus: 'TinyASR: {status}',
-      timer: '{elapsed} / {maximum}',
-      timerTitle: 'Recording time {elapsed} of {maximum}. TinyASR stops automatically at the maximum.',
-      recordTooLong: 'The recording is too long for TinyASR. Try a shorter phrase.',
+      timer: '{elapsed}',
+      timerTitle: 'Recording time {elapsed}. Recording has no fixed time limit.',
       noSpeech: 'No speech recognized. Try speaking a little closer to the microphone.',
       conflict: 'Your draft changed. The transcript is preserved — insert it at the current cursor.',
       languageChangeFailed: 'Could not change language: {message}',
@@ -898,8 +896,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const busyPreparing = prepBusy(preparatory)
       const prepFailed = preparatory?.phase === 'failed'
       const expanded = phase !== 'idle'
-      const maxDurationSeconds = catalog?.maxDurationSeconds || 120
-      const remainingSeconds = Math.max(0, maxDurationSeconds - elapsed)
 
       useLayoutEffect(() => {
         onActiveChange?.(expanded)
@@ -995,7 +991,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         const active = activeRef.current
         activeRef.current = undefined
         if (active) {
-          clearTimeout(active.timer)
           clearAutoFinish(active)
           active.abort.abort()
           void active.capture.dispose()
@@ -1028,7 +1023,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         const active = activeRef.current
         activeRef.current = undefined
         if (active) {
-          clearTimeout(active.timer)
           clearAutoFinish(active)
           active.abort.abort()
           void active.capture.dispose()
@@ -1139,7 +1133,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       async function failActive(active, error) {
         if (activeRef.current !== active || active.abort.signal.aborted) return
         activeRef.current = undefined
-        clearTimeout(active.timer)
         clearAutoFinish(active)
         active.abort.abort()
         await active.capture.dispose()
@@ -1155,7 +1148,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({
-                maxDurationSeconds: active.maxDurationSeconds,
                 languages: active.language === 'auto' ? active.autoLanguages : undefined,
               }),
               credentials: 'same-origin',
@@ -1194,8 +1186,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           span: inputActions.captureInsertion(),
           language: currentLanguage,
           autoLanguages: currentLanguage === 'auto' ? [...autoLanguages] : undefined,
-          maxDurationSeconds: catalog.maxDurationSeconds || 120,
-          timer: undefined,
           generation: ++generation.current,
           finishing: false,
           streamId: undefined,
@@ -1230,9 +1220,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
             return
           }
           setPhase('recording')
-          active.timer = setTimeout(() => {
-            if (activeRef.current === active) void finishRef.current?.()
-          }, Math.max(1, active.maxDurationSeconds) * 1000)
         } catch (error) {
           await active.capture.dispose()
           active.abort.abort()
@@ -1249,7 +1236,6 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         if (phase !== 'recording') return
         if (active.finishing) return
         active.finishing = true
-        clearTimeout(active.timer)
         clearAutoFinish(active)
         setPhase('transcribing')
         try {
@@ -1514,9 +1500,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         : phase === 'recording'
           ? (prepFailed
               ? tr('listeningWithError', { message: status })
-              : remainingSeconds > 0 && remainingSeconds <= 10
-                ? tr('listeningAutoStop', { seconds: remainingSeconds })
-                : `${tr('listeningSwitch')}${busyPreparing ? ` · ${status}` : ''}`)
+              : `${tr('listeningSwitch')}${busyPreparing ? ` · ${status}` : ''}`)
           : phase === 'transcribing'
             ? (busyPreparing || prepFailed ? tr('transcribingWithStatus', { status }) : tr('transcribingLocal'))
             : message
@@ -1546,15 +1530,15 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
             className: `tv-status${statusError ? ' tv-status-error' : ''}`,
             title: statusText,
             role: 'status',
-            'aria-live': phase === 'recording' && !prepFailed && remainingSeconds > 10 ? 'off' : phase === 'transcribing' ? 'off' : 'polite',
+            'aria-live': phase === 'recording' && !prepFailed ? 'off' : phase === 'transcribing' ? 'off' : 'polite',
             'aria-atomic': true,
             key: phase === 'feedback' ? `status-${messageVersion}` : undefined,
           }, statusText),
           phase === 'recording'
             ? h('span', {
                 className: 'tv-timer',
-                title: tr('timerTitle', { elapsed: formatTime(elapsed), maximum: formatTime(maxDurationSeconds) }),
-              }, tr('timer', { elapsed: formatTime(elapsed), maximum: formatTime(maxDurationSeconds) }))
+                title: tr('timerTitle', { elapsed: formatTime(elapsed) }),
+              }, tr('timer', { elapsed: formatTime(elapsed) }))
             : null,
           phase === 'recording'
             ? h('button', {

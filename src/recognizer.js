@@ -353,7 +353,6 @@ export class TinyASRWorker {
     }
     const shared = resolveSharedPaths(this.store.dataRoot)
     const id = randomUUID()
-    const maxDurationSeconds = Math.max(1, Math.min(300, Number(options.maxDurationSeconds) || 120))
     clearTimeout(this.idleTimer)
     let started
     try {
@@ -365,7 +364,6 @@ export class TinyASRWorker {
         candidates: selection.mode === 'auto' ? candidates : [],
         tinylidPath: selection.mode === 'auto' ? shared.tinylidPath : undefined,
         vadPath: shared.vadPath,
-        maxDurationSeconds,
         segmentPauseMs: this.config.segmentPauseMs ?? 1500,
       }, signal)
     } catch (error) {
@@ -379,20 +377,13 @@ export class TinyASRWorker {
       language: started.language,
       startedAt: Date.now(),
       lastUsedAt: Date.now(),
-      maxDurationSeconds,
-      expiry: undefined,
     }
-    stream.expiry = setTimeout(() => {
-      if (this.stream?.id === id) void this.streamCancel(id).catch(() => undefined)
-    }, (maxDurationSeconds + 15) * 1000)
-    stream.expiry.unref?.()
     this.stream = stream
     this.lastStreamLanguage = started.language
     return {
       id,
       language: started.language,
       candidates: started.candidates,
-      maxDurationSeconds,
       wasmMemoryBytes: started.wasmMemoryBytes,
     }
   }
@@ -417,7 +408,6 @@ export class TinyASRWorker {
       this.lastStreamLanguage = result.language
       return result
     } finally {
-      clearTimeout(current.expiry)
       if (this.stream === current) this.stream = undefined
       this.scheduleIdle()
     }
@@ -426,7 +416,6 @@ export class TinyASRWorker {
   async streamCancel(id) {
     const current = this.stream
     if (!current || current.id !== id) return false
-    clearTimeout(current.expiry)
     this.stream = undefined
     try {
       await this.request({ type: 'stream_cancel', streamId: id }, this.lifetime.signal)
@@ -515,7 +504,6 @@ export class TinyASRWorker {
     clearTimeout(this.idleTimer)
     this.idleTimer = undefined
     if (this.stream) {
-      clearTimeout(this.stream.expiry)
       this.stream = undefined
     }
     const state = this.worker
@@ -535,7 +523,6 @@ export class TinyASRWorker {
     this.lifetime.abort(new Error('TinyASR provider disposed'))
     clearTimeout(this.idleTimer)
     if (this.stream) {
-      clearTimeout(this.stream.expiry)
       this.stream = undefined
     }
     try {

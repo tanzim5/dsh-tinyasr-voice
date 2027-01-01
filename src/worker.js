@@ -412,7 +412,6 @@ async function streamStart(message) {
     confirmed: false,
     probability: 0,
     startedAt: performance.now(),
-    maxSamples: Math.floor((message.maxDurationSeconds || 120) * SAMPLE_RATE),
   }
   if (created.candidates.length > 1) {
     await ensureTinylid({ tinylidPath: message.tinylidPath, vadPath: message.vadPath })
@@ -442,7 +441,6 @@ async function streamPush(message) {
       audioSeconds: current.totalSamples / SAMPLE_RATE,
     }
   }
-  if (current.totalSamples + audio.length > current.maxSamples) throw new Error('TinyASR recording exceeds the maximum duration')
   const multilingual = current.candidates.length > 1
   current.totalSamples += audio.length
   if (multilingual) {

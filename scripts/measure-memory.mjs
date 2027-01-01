@@ -51,7 +51,7 @@ async function waitFor(predicate, timeout = 60_000) {
   }
 }
 async function runStream(worker, audio) {
-  const session = await worker.streamStart({ owner: 'probe', maxDurationSeconds: 120 })
+  const session = await worker.streamStart({ owner: 'probe' })
   for (let offset = 0; offset < audio.length; offset += 3200) {
     await worker.streamPush(session.id, audio.subarray(offset, Math.min(offset + 3200, audio.length)))
   }
@@ -70,7 +70,6 @@ const config = {
   inferenceTimeoutMs: 60_000,
   idleTimeoutMs: 1000,
   maxPending: 4,
-  maxStreamSeconds: 120,
   segmentPauseMs: 1500,
   wasmPath: join(root, 'vendor', 'tinyasr', 'tinyasr.wasm'),
   relaxedWasmPath: join(root, 'vendor', 'tinyasr', 'tinyasr-relaxed.wasm'),

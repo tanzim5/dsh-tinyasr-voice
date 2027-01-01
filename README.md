@@ -14,9 +14,12 @@ composer microphone with:
   sentences are kept, and only the current sentence segment is replayed if its language changes. Explicit
   language selection skips TinyLID and restricts recognition to that one pack.
 - **Configurable auto-finish**: when transcript text stops changing for the configured silence window (default
-  10 seconds; 0 disables it), the client finishes the stream and inserts the final transcript automatically.
+  6 seconds; 0 disables it), the client finishes the stream and inserts the final transcript automatically.
   Recording and streaming survive app switches, so you can leave another program focused and come back to the
   inserted text. This is independent of the 1.5 s sentence-pause language switch.
+- **No fixed recording duration**: this is a local model streamed over a loopback channel, so there is no 2:00
+  cutoff. Recording continues until Stop, the configured finish shortcut, auto-finish after the silence window,
+  or Cancel/Escape. The live timer shows elapsed time only, without a maximum or auto-stop countdown.
 - **Configurable finish shortcut**: the client registers a `Finish TinyASR dictation` command with DSH's native
   keyboard-shortcuts service. It has **no default binding**; assign any combination DSH supports in
   **Settings → Keyboard shortcuts**. While recording, the shortcut finishes the stream and performs the same
@@ -29,8 +32,8 @@ composer microphone with:
   model and WASM heap are reclaimed by terminating the worker after 15 seconds idle (`idleTimeoutMs`). The
   Bengali-specific pack is smaller than the multi-script Indic pack. The browser keeps only the current live
   preview text, and the Host keeps audio only for the current sentence segment.
-- **Composer polish**: `AUTO`/`EN`/`BN` language chip, live detection confidence, 2:00 maximum with a final
-  10-second auto-stop countdown, visible readiness glyph, retryable download/catalog errors, wrapped error
+- **Composer polish**: `AUTO`/`EN`/`BN` language chip, live detection confidence, elapsed recording timer
+  (no fixed maximum), visible readiness glyph, retryable download/catalog errors, wrapped error
   messages, keyboard focus transfer across state changes, a settings panel for Auto languages, auto-finish and
   shortcut guidance, and all visible copy routed through DSH's client locale service (`tinyasr-voice` namespace).
 
@@ -85,8 +88,8 @@ TinyASR's full-context second pass correct partial words. The final insertion is
 composer. If the draft changed in the meantime, the transcript is preserved and offered through **Insert**
 instead of overwriting your changes.
 
-Recording stops automatically at the DSH speech maximum of 2:00. The timer reads `elapsed / 2:00` and the status
-warns during the final ten seconds, even when another program has focus.
+Recording has no fixed time limit. The timer shows only elapsed time; recording continues until Stop, the
+configured finish shortcut, auto-finish after your configured silence window, or Cancel/Escape.
 
 ### Pause-separated multilingual sentences
 
@@ -108,7 +111,7 @@ TinyASR recognizes one language per live session, not per word. Within an unusua
 checks at about 1.5, 2.5, 5, 10 and 20 seconds of segment speech; a confident change restarts just that current
 segment in the new pack. Pausing after each sentence gives the most deterministic result. The pause threshold is
 the Host plugin's `segmentPauseMs` setting (default `1500`). This is separate from **Auto-finish after silence**:
-the sentence pause switches language and continues listening; the auto-finish timer (default 10 s) stops the
+the sentence pause switches language and continues listening; the auto-finish timer (default 6 s) stops the
 recording and inserts the transcript. The auto-finish value and the Auto language list are saved through the
 Host's DSH storage unit: changing them in TinyASR settings survives reloads and restarts
 without editing the profile config. The keyboard-shortcut binding itself belongs to DSH's own shortcut service,
@@ -148,7 +151,8 @@ INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rej
 - **Streaming transport**: four authenticated, same-origin streaming routes owned by this Host plugin:
   `POST /tinyasr-voice/stream/start`, `/push?id=...`, `/finish?id=...`, and `/cancel?id=...`. Audio is posted as
   binary little-endian float32 PCM chunks (16 kHz mono), ~10 KiB per 160 ms batch. Each session is owned by the
-  authenticated peer and expires automatically; request body size and total audio duration are bounded.
+  authenticated peer and stays active until finish, cancel, or plugin disposal; there is no fixed recording
+  duration or session expiry timer. Each chunk's request body is size-bounded.
   `/stream/start` accepts the Auto language selection, `GET /tinyasr-voice/preferences` supplies the current
   Auto languages and auto-finish timeout, and `POST /tinyasr-voice/preferences` validates a patch and saves it
   durably through DSH's server-side storage hub. The Host opens the `tinyasr_voice` key-value unit lazily (record
@@ -173,10 +177,10 @@ INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rej
   next recording reloads the pack from disk (~0.2–0.5 s locally). Set `idleTimeoutMs` in the plugin Host config
   to trade memory for reload latency; set it to `0` to keep the worker until plugin disable.
 - **Audio retention**: in Auto mode the worker keeps only the **current sentence segment's** float32 chunks, for
-  TinyLID checks and language replay of that sentence. Earlier sentences keep words only. A segment that runs
-  the full 2:00 without a pause is the worst case (about 7.7 MB); normal sentences retain far less. Explicit
-  single-language mode keeps no audio copy at all. Audio is discarded when a segment or stream finishes or is
-  cancelled, and no recording is persisted to disk.
+  TinyLID checks and language replay of that sentence. Earlier sentences keep words only. There is no fixed
+  recording cap, so a single unusually long sentence without a pause can retain roughly 64 KB per second
+  (about 3.8 MB per minute) until that segment is finalized. Explicit single-language mode keeps no audio copy at
+  all. Audio is discarded when a segment or stream finishes or is cancelled, and no recording is persisted to disk.
 
 Measured with the standalone Node probe (`node --expose-gc scripts/measure-memory.mjs`, Windows x64, an 11 s
 English sample followed by an English→Bangla recording with a 1.6 s pause):
@@ -196,13 +200,13 @@ pack is roughly 28–38 MiB.
 
 ## Integration details
 
-The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.4.0). Its patch:
+The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.5.0). Its patch:
 
 1. overrides the `speech-to-text` selection to `defaultProvider: tinyasr-local`, language `auto`, and puts
    `tinyasr-local` first in `autoOrder`;
 2. inserts the `speech-to-text-tinyasr` Host row with `dataRoot: dshHomePath('speech-to-text', 'tinyasr')`,
    `pinnedLanguages: [en, bn]`, `autoLanguages: [en, bn]`, `autoDetect: true`, `segmentPauseMs: 1500`,
-   `autoFinishSeconds: 10`, and `idleTimeoutMs: 15000`.
+   `autoFinishSeconds: 6`, and `idleTimeoutMs: 15000`.
 
 The Host provider registers id `tinyasr-local` and lists `auto` plus all supported language codes. It runs
 TinyASR's official WASM in a Node `worker_threads` worker; it does not invoke Python, a compiler, a cloud API, or
@@ -234,9 +238,12 @@ the streaming routes.
 - **Transcript lands on Stop or auto-finish.** The live preview is a panel, not live typing into the draft; the
   final text is inserted into the DSH composer only and is not typed into other applications. Auto-finish waits
   for non-empty transcript text and then for that text to stop changing for the configured number of seconds.
-  Prolonged silence before any speech is recognized does not trigger it; the 2:00 cap still applies.
-- **Two-minute maximum.** DSH's speech limit is 120 seconds; recording stops and finishes automatically at 2:00
-  with a warning during the last ten seconds.
+  Prolonged silence before any speech is recognized does not trigger it.
+- **No fixed recording duration.** Recording continues until Stop, the configured finish shortcut, auto-finish,
+  Cancel/Escape, or the DSH window/page closing. There is no provider 2:00 cutoff; practical length is bounded by
+  available memory. In Auto mode a single sentence without a pause retains its audio for possible language replay
+  until a pause or Stop (roughly 64 KB per second of that current sentence), so very long unbroken sentences use
+  more memory than short sentences. The elapsed timer is not a limit or countdown.
 - **One language per recognition session, segmented by pauses.** Auto mode does not switch per word or transcribe
   two languages in parallel. It switches when TinyLID is confident or when a pause ends the current sentence; the
   first second(s) of a sentence can be labeled with the previous language before a switch and replay. Earlier
@@ -278,12 +285,14 @@ the streaming routes.
 - The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all seven flows: auto language chip and
   streaming capture after blur/visibility changes, live panel text updates and final draft insertion with no WAV
   upload, catalog spinner/error/Retry, preparation failure during recording with wrapped error + Retry + Host
-  cancel, visible 2:00/5-second timer and auto-stop warning, repeated draft-conflict re-announcement, saving
-  Auto-finish 5 s / off and the Auto-language ticks through `POST /tinyasr-voice/preferences`, a 2 s auto-finish
-  that stopped, inserted, and returned to idle without a Stop click, and a registered `tinyasr.finish` command
-  with no default binding that finished and inserted while recording. The start request carried the selected
-  Auto language list.
-- `node scripts/test-preferences.mjs` passes against a fake DSH storage hub: first-run defaults, timeout saves
+  cancel, elapsed-only recording timer and recording continuing past a legacy `maxDurationSeconds: 1` catalog
+  cap with no auto-stop warning or finish, repeated draft-conflict re-announcement, saving Auto-finish 5 s / off
+  and the Auto-language ticks through `POST /tinyasr-voice/preferences`, a 2 s auto-finish that stopped, inserted,
+  and returned to idle without a Stop click, and a registered `tinyasr.finish` command with no default binding
+  that finished and inserted while recording. The start request carried the selected Auto language list and no
+  `maxDurationSeconds`; first-run Auto-finish defaults to 6 s.
+- `node scripts/test-preferences.mjs` passes against a fake DSH storage hub: first-run defaults (6 s Auto-finish),
+  timeout saves
   including off, a 12-language Auto selection (above the removed eight-pack cap), deduplication, validation
   errors that leave saved state unchanged, serialized concurrent read-modify-write saves, persistence across
   plugin dispose/recreate, 401 for unauthenticated reads/writes, and explicit 500s when storage or its

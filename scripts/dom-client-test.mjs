@@ -139,7 +139,7 @@ function makeFixture(options = {}) {
     selection: { providerId: 'tinyasr-local', language: options.language ?? 'auto' },
     providerPhase: options.initialPhase ?? 'unprepared',
     providerMessage: undefined,
-    maxDurationSeconds: options.maxDurationSeconds ?? 120,
+    maxDurationSeconds: options.maxDurationSeconds,
     catalogFails: options.catalogFails ?? 0,
     catalogDelayMs: options.catalogDelayMs ?? 0,
     prepare: options.prepare ?? (() => { state.providerPhase = 'standby' }),
@@ -155,10 +155,11 @@ function makeFixture(options = {}) {
     pushBatches: [],
     startedLanguage: undefined,
     startLanguages: undefined,
+    startBody: undefined,
     preferencesCalls: 0,
     preferenceSaves: [],
     preferences: {
-      autoFinishSeconds: options.autoFinishSeconds ?? 10,
+      autoFinishSeconds: options.autoFinishSeconds ?? 6,
       autoLanguages: options.autoLanguages ?? ['en', 'bn'],
     },
     insertedText: undefined,
@@ -208,17 +209,17 @@ function makeFixture(options = {}) {
         state.preferenceSaves.push(patch)
         Object.assign(state.preferences, patch)
       }
-      return respond(200, { ...state.preferences, maxDurationSeconds: state.maxDurationSeconds })
+      return respond(200, { ...state.preferences })
     }
     if (parsed.pathname === '/tinyasr-voice/stream/start') {
       state.streamStartCalls++
       state.startedLanguage = state.selection.language
-      state.startLanguages = init.body ? JSON.parse(String(init.body)).languages : undefined
+      state.startBody = init.body ? JSON.parse(String(init.body)) : undefined
+      state.startLanguages = state.startBody?.languages
       return respond(200, {
         id: `stream-${state.streamStartCalls}`,
         language: state.selection.language === 'auto' ? 'en' : state.selection.language,
         candidates: state.selection.language === 'auto' ? ['en', 'bn'] : [state.selection.language],
-        maxDurationSeconds: state.maxDurationSeconds,
         wasmMemoryBytes: 100_000_000,
       })
     }
@@ -363,7 +364,7 @@ async function mainFlow() {
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
   const timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
-  assert(timeoutInput && timeoutInput.value === '10', `auto-finish setting missing or wrong: ${timeoutInput?.value}`)
+  assert(timeoutInput && timeoutInput.value === '6', `auto-finish setting missing or wrong: ${timeoutInput?.value}`)
   const languageChecks = Array.from(container.querySelectorAll('.tv-lang-check input'))
   assert(languageChecks.length === 2 && languageChecks.every((input) => input.checked), 'Auto language checkboxes must default to English and Bangla')
   const bengaliCheck = Array.from(container.querySelectorAll('.tv-lang-check')).find((label) => label.textContent.includes('বাংলা'))?.querySelector('input')
@@ -400,9 +401,11 @@ async function mainFlow() {
   assert(JSON.stringify(state.startLanguages) === JSON.stringify(['en']), `selected Auto languages were not sent: ${JSON.stringify(state.startLanguages)}`)
   assert(mediaConstraints.audio.echoCancellation === false || mediaConstraints.audio.noiseSuppression === false, 'raw microphone constraints were not requested first')
   assert(lastAudioContext.audioWorklet.addModule !== undefined, 'AudioWorklet module was not loaded')
+  assert(state.startBody && !('maxDurationSeconds' in state.startBody), `stream start must not request a recording duration cap: ${JSON.stringify(state.startBody)}`)
   const timer = container.querySelector('.tv-timer')
-  assert(timer.textContent === '0:00 / 2:00', `timer does not disclose the maximum: ${timer.textContent}`)
-  assert(timer.title.includes('stops automatically at the maximum'), 'timer title must explain automatic stop')
+  assert(timer.textContent === '0:00', `timer must show elapsed time only: ${timer.textContent}`)
+  assert(timer.title.includes('no fixed time limit'), `timer title must say recording has no fixed time limit: ${timer.title}`)
+  assert(!container.querySelector('.tv-status').textContent.includes('Auto-stopping'), 'recording must not show an auto-stop warning')
 
   await emitChunks(4)
   await settle(30)
@@ -510,8 +513,8 @@ async function preparationFailureFlow() {
   await unmount()
 }
 
-async function conflictAndTimerFlow() {
-  const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 5, finalText: 'Keep me' })
+async function conflictAndUnlimitedRecordingFlow() {
+  const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 1, finalText: 'Keep me' })
   const view = await mountFixture(fixture, [false, false, true])
   const { container, unmount } = view
   await settle(30)
@@ -521,9 +524,13 @@ async function conflictAndTimerFlow() {
     await new Promise((resolve) => setTimeout(resolve, 30))
   })
   await settle(10)
-  assert(container.querySelector('.tv-timer').textContent === '0:00 / 0:05', 'short recording maximum not shown in timer')
+  assert(container.querySelector('.tv-timer').textContent === '0:00', 'elapsed timer missing')
   const listening = container.querySelector('.tv-row[data-tinyasr-phase="recording"] .tv-status')
-  assert(listening.textContent.includes('Auto-stopping in 5s'), `last-seconds auto-stop warning missing: ${listening.textContent}`)
+  assert(!listening.textContent.includes('Auto-stopping'), `unexpected auto-stop warning: ${listening.textContent}`)
+  await settle(1300)
+  assert(container.querySelector('[data-tinyasr-phase="recording"]'), 'recording stopped at the legacy one-second limit')
+  assert(fixture.state.finishCalls === 0, 'legacy catalog maxDurationSeconds must not finish the stream')
+  assert(container.querySelector('.tv-timer').textContent !== '0:00', 'elapsed timer did not advance past the old limit')
   await emitChunks(4)
   await settle(20)
 
@@ -553,7 +560,7 @@ async function conflictAndTimerFlow() {
   const inserts = fixture.calls.filter((item) => item[0] === 'insertText')
   assert(inserts.length === 3 && inserts.every((item) => item[1] === 'Keep me'), `transcript was not preserved across conflicts: ${JSON.stringify(inserts)}`)
   assert(errors.length === 0, `React reported errors: ${errors.join(' | ')}`)
-  console.log('CONFLICT:', JSON.stringify({ inserts: inserts.length, reannounced: true, timerWarning: true, liveBatch: fixture.state.pushBatches }))
+  console.log('CONFLICT:', JSON.stringify({ inserts: inserts.length, reannounced: true, unlimitedBeyondLegacyLimit: true, liveBatch: fixture.state.pushBatches }))
   await unmount()
 }
 
@@ -566,7 +573,7 @@ async function settingsFlow() {
   await React.act(async () => { languageButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle(10)
   let timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
-  assert(timeoutInput && timeoutInput.value === '10', `default auto-finish setting wrong: ${timeoutInput?.value}`)
+  assert(timeoutInput && timeoutInput.value === '6', `default auto-finish setting wrong: ${timeoutInput?.value}`)
   await setInputValue(timeoutInput, '5')
   await settle(20)
   assert(fixture.state.preferences.autoFinishSeconds === 5, `auto-finish seconds were not saved: ${JSON.stringify(fixture.state.preferences)}`)
@@ -576,7 +583,7 @@ async function settingsFlow() {
   assert(fixture.state.preferences.autoFinishSeconds === 0, `auto-finish off setting was not saved: ${JSON.stringify(fixture.state.preferences)}`)
   assert(fixture.state.preferencesCalls >= 1, 'Host preference defaults were not requested')
   assert(fixture.state.preferenceSaves.length === 2, `settings POST count is wrong: ${JSON.stringify(fixture.state.preferenceSaves)}`)
-  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 10, savedSeconds: 5, off: 0, autoLanguageCount: fixture.state.preferences.autoLanguages.length }))
+  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 6, savedSeconds: 5, off: 0, autoLanguageCount: fixture.state.preferences.autoLanguages.length }))
   await unmount()
 }
 
@@ -642,7 +649,7 @@ async function shortcutFlow() {
 await mainFlow()
 await catalogFlow()
 await preparationFailureFlow()
-await conflictAndTimerFlow()
+await conflictAndUnlimitedRecordingFlow()
 await settingsFlow()
 await autoFinishFlow()
 await shortcutFlow()

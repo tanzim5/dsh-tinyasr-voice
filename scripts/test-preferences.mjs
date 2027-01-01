@@ -98,9 +98,8 @@ async function createApp(storage) {
     inferenceTimeoutMs: 180000,
     idleTimeoutMs: 15000,
     maxPending: 4,
-    maxStreamSeconds: 120,
     segmentPauseMs: 1500,
-    autoFinishSeconds: 10,
+    autoFinishSeconds: 6,
   })
   async function call(path, method = 'GET', body, peer = { id: 'test-peer' }) {
     const route = routes.get(path)
@@ -143,16 +142,16 @@ let app = await createApp(storage)
 // Defaults come from the DSH bundle config, not from browser storage.
 let result = await app.call('/tinyasr-voice/preferences')
 assert.equal(result.status, 200)
-assert.deepEqual(result.body, { autoFinishSeconds: 10, autoLanguages: ['en', 'bn'], maxDurationSeconds: 120 })
+assert.deepEqual(result.body, { autoFinishSeconds: 6, autoLanguages: ['en', 'bn'] })
 assert.equal(result.headers['cache-control'], 'no-store')
 console.log('DEFAULTS:', JSON.stringify(result.body))
 
 // A timeout-only patch preserves languages and returns the durable state.
 result = await app.call('/tinyasr-voice/preferences', 'POST', { autoFinishSeconds: 5 })
 assert.equal(result.status, 200)
-assert.deepEqual(result.body, { autoFinishSeconds: 5, autoLanguages: ['en', 'bn'], maxDurationSeconds: 120 })
+assert.deepEqual(result.body, { autoFinishSeconds: 5, autoLanguages: ['en', 'bn'] })
 result = await app.call('/tinyasr-voice/preferences')
-assert.deepEqual(result.body, { autoFinishSeconds: 5, autoLanguages: ['en', 'bn'], maxDurationSeconds: 120 })
+assert.deepEqual(result.body, { autoFinishSeconds: 5, autoLanguages: ['en', 'bn'] })
 
 // Off is valid.
 result = await app.call('/tinyasr-voice/preferences', 'POST', { autoFinishSeconds: 0 })
@@ -191,7 +190,7 @@ assert.equal(result.status, 400)
 result = await app.call('/tinyasr-voice/preferences', 'DELETE')
 assert.equal(result.status, 405)
 result = await app.call('/tinyasr-voice/preferences')
-assert.deepEqual(result.body, { autoFinishSeconds: 10, autoLanguages: twelve, maxDurationSeconds: 120 })
+assert.deepEqual(result.body, { autoFinishSeconds: 10, autoLanguages: twelve })
 
 // Both preference routes require an authenticated peer.
 result = await app.call('/tinyasr-voice/preferences', 'GET', undefined, null)
@@ -207,7 +206,7 @@ const [first, second] = await Promise.all([
 assert.equal(first.status, 200)
 assert.equal(second.status, 200)
 result = await app.call('/tinyasr-voice/preferences')
-assert.deepEqual(result.body, { autoFinishSeconds: 7, autoLanguages: ['en', 'hi', 'bn'], maxDurationSeconds: 120 })
+assert.deepEqual(result.body, { autoFinishSeconds: 7, autoLanguages: ['en', 'hi', 'bn'] })
 console.log('CONCURRENT:', JSON.stringify(result.body))
 
 // Disposing the plugin closes the storage unit; a fresh plugin instance reads the saved values.

@@ -23,9 +23,8 @@ export const Config = z.object({
   inferenceTimeoutMs: z.natural().min(1).default(180_000),
   idleTimeoutMs: z.natural().min(0).default(15_000),
   maxPending: z.natural().min(1).default(4),
-  maxStreamSeconds: z.natural().min(1).default(120),
   segmentPauseMs: z.natural().min(250).max(60_000).default(1500),
-  autoFinishSeconds: z.natural().min(0).max(120).default(10),
+  autoFinishSeconds: z.natural().min(0).max(120).default(6),
 })
 
 function normalizeAutoFinishSeconds(value) {
@@ -133,9 +132,8 @@ function resolveConfig(raw) {
     inferenceTimeoutMs: raw.inferenceTimeoutMs ?? 180_000,
     idleTimeoutMs: raw.idleTimeoutMs ?? 15_000,
     maxPending: raw.maxPending ?? 4,
-    maxStreamSeconds: raw.maxStreamSeconds ?? 120,
     segmentPauseMs: raw.segmentPauseMs ?? 1500,
-    autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 10),
+    autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 6),
     autoLanguages: normalizeAutoLanguages(raw.autoLanguages, pinnedList),
     wasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr.wasm', import.meta.url)),
     relaxedWasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr-relaxed.wasm', import.meta.url)),
@@ -202,7 +200,7 @@ function registerStreaming(ctx, worker, config, preferences) {
             } catch (error) {
               throw httpError(500, `Could not load TinyASR settings: ${error instanceof Error ? error.message : String(error)}`)
             }
-            sendJson(response, 200, { ...current, maxDurationSeconds: config.maxStreamSeconds })
+            sendJson(response, 200, current)
             return
           }
           if (request.method !== 'POST') throw httpError(405, 'Method not allowed')
@@ -233,7 +231,7 @@ function registerStreaming(ctx, worker, config, preferences) {
           } catch (error) {
             throw httpError(500, `Could not save TinyASR settings: ${error instanceof Error ? error.message : String(error)}`)
           }
-          sendJson(response, 200, { ...saved, maxDurationSeconds: config.maxStreamSeconds })
+          sendJson(response, 200, saved)
         } catch (error) {
           handleRouteError(response, error)
         }
@@ -248,13 +246,8 @@ function registerStreaming(ctx, worker, config, preferences) {
           if (request.method !== 'POST') throw httpError(405, 'Method not allowed')
           if (!peer) throw httpError(401, 'Authentication required')
           const body = await readJson(request)
-          const requested = Number(body.maxDurationSeconds)
-          const maxDurationSeconds = Number.isFinite(requested)
-            ? Math.max(1, Math.min(config.maxStreamSeconds, Math.floor(requested)))
-            : config.maxStreamSeconds
           sendJson(response, 200, await worker.streamStart({
             owner: peer.id,
-            maxDurationSeconds,
             languages: body.languages,
           }))
         } catch (error) {

@@ -311,16 +311,17 @@ the streaming routes.
   key-value facet is unavailable. The same `tinyasr_voice` descriptor was also run against DSH 0.4.0-rc.2's real
   `JsonStorageBackend` in a temporary directory: it wrote `tinyasr_voice.json` with
   `tables.preferences.settings`, rejected a double-open, and read the saved values back after reopening.
-- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.5.0` installed from pinned Git commit
-  `649356c3566594f328611b870fd9e711e51facee`; the installed files matched the committed Git blobs and the Host
-  Config schema reported `autoFinishSeconds` default `6` with no `maxStreamSeconds` field. Both
-  `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. The
-  live settings panel was used to save the new default; DSH storage then contained `autoFinishSeconds: 6` and the
-  configured Auto languages. All temporary diagnostics and probe routes were removed (they return 404).
-- Live visual rendering and physical microphone/OS app-switch testing were not available in this session
-  (computer-use access was denied and no audio input device was supplied). Please confirm the rendered live
-  panel/toolbar and real microphone behavior once in DSH; the programmatic streaming and service tests above are
-  the automated evidence.
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.6.0` installed from pinned Git commit
+  `d9df96c3543b96b91a4c6839aa89c65736129701`; the installed Host/client manifest files matched the committed
+  Git blobs, and the Host Config schema reported `autoFinishSeconds` default `6`, `recordingIndicator` default
+  `waveform` (choices `waveform`, `dot`, `off`) and no `maxStreamSeconds` field. Both
+  `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. DSH
+  storage contained `autoFinishSeconds: 6` and the configured Auto languages; with no saved indicator override,
+  the new default waveform applies. All temporary diagnostics and probe routes were removed (they return 404).
+- The finished 0.6.0 recording state (animated waveform reacting to live voice and the restyled Stop pill) was
+  not captured through live microphone capture in this session. Its DOM, level reactivity and option switching
+  are covered by the jsdom/React suite above; live visual rendering and physical microphone/OS app-switch testing
+  should still be confirmed once in DSH. Please refresh or reopen the DSH window to load the new client bundle.
 
 ## Development
 

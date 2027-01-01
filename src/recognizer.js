@@ -11,8 +11,6 @@ import {
   resolveSharedPaths,
 } from './downloads.js'
 
-export const MAX_AUTO_LANGUAGES = 8
-
 function finalPhase(phase) {
   return phase === 'ready' || phase === 'standby' || phase === 'unprepared'
     || phase === 'failed' || phase === 'cancelled'
@@ -295,17 +293,18 @@ export class TinyASRWorker {
     if (this.pending > 0) throw new Error('TinyASR is busy transcribing another request')
     const selection = this.selection()
     let requestedLanguages = []
-    if (selection.mode === 'auto' && options.languages !== undefined) {
-      if (!Array.isArray(options.languages)) throw new Error('TinyASR Auto languages must be an array')
-      for (const language of options.languages) {
+    if (selection.mode === 'auto') {
+      const source = options.languages !== undefined
+        ? options.languages
+        : (this.config.autoLanguages ?? selection.candidates)
+      if (!Array.isArray(source)) throw new Error('TinyASR Auto languages must be an array')
+      if (source.length === 0) throw new Error('TinyASR Auto needs at least one language')
+      for (const language of source) {
         if (typeof language !== 'string' || !SUPPORTED_LANGUAGES.includes(language)) {
           throw new Error(`TinyASR Auto language is unsupported: ${String(language)}`)
         }
       }
-      requestedLanguages = [...new Set(options.languages)]
-      if (requestedLanguages.length > MAX_AUTO_LANGUAGES) {
-        throw new Error(`TinyASR Auto supports at most ${MAX_AUTO_LANGUAGES} languages at once`)
-      }
+      requestedLanguages = [...new Set(source)]
     }
     const target = selection.mode === 'auto' ? 'auto' : selection.language
     if (!(await this.store.inspect(target)) || this.state.phase === 'unprepared' || this.state.phase === 'failed') {

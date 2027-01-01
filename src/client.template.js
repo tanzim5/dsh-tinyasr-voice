@@ -7,12 +7,10 @@ window.__ModuleLoader__.load({
     const PROVIDER_ID = 'tinyasr-local'
     const LANGUAGE_NAMES = /*__LANGUAGE_NAMES__*/{}
     const NS = 'tinyasr-voice'
-    const SETTINGS_STORAGE_KEY = 'dsh-tinyasr-voice.settings.v1'
     const DEFAULT_AUTO_FINISH_SECONDS = 10
     const MIN_AUTO_FINISH_SECONDS = 2
     const MAX_AUTO_FINISH_SECONDS = 120
     const DEFAULT_AUTO_LANGUAGES = ['en', 'bn']
-    const MAX_AUTO_LANGUAGES = 8
     const STRINGS = {
       loadingCatalog: 'Loading TinyASR...',
       catalogUnavailableAria: 'TinyASR unavailable. Click to retry.',
@@ -86,10 +84,12 @@ window.__ModuleLoader__.load({
       secondsSuffix: 'seconds',
       autoLanguagesLabel: 'Auto languages ({count} selected)',
       autoLanguagesAria: 'Languages TinyASR Auto can recognize',
-      autoLanguagesHint: 'Selected language packs are downloaded and cached on first use. Choose up to {max} languages.',
+      autoLanguagesHint: 'Selected language packs are downloaded and cached on first use.',
       autoLanguagesOnlyAuto: 'Choose Auto to select several recognition languages. An explicit language uses only its own pack.',
       selectAtLeastOneLanguage: 'Keep at least one language selected for Auto.',
-      tooManyAutoLanguages: 'Choose at most {max} languages for Auto.',
+      finishShortcutLabel: 'Finish TinyASR dictation',
+      shortcutHint: 'Finish shortcut: assign one to "Finish TinyASR dictation" in DSH Settings → Keyboard shortcuts. No default shortcut is set.',
+      settingsSaveFailed: 'Could not save TinyASR settings: {message}',
     }
     const AUDIO_CONTEXT = window.AudioContext || window.webkitAudioContext
 
@@ -577,37 +577,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
     function normalizeAutoLanguages(value, fallback = DEFAULT_AUTO_LANGUAGES) {
       if (!Array.isArray(value)) return [...fallback]
       const languages = [...new Set(value.filter((code) => typeof code === 'string' && code.length > 0 && code !== 'auto'))]
-      return languages.length > 0 ? languages.slice(0, MAX_AUTO_LANGUAGES) : [...fallback]
-    }
-
-    function readStoredSettings() {
-      const defaults = {
-        exists: false,
-        autoFinishSeconds: DEFAULT_AUTO_FINISH_SECONDS,
-        autoLanguages: [...DEFAULT_AUTO_LANGUAGES],
-      }
-      try {
-        if (typeof localStorage === 'undefined') return defaults
-        const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
-        if (!raw) return defaults
-        const parsed = JSON.parse(raw)
-        return {
-          exists: true,
-          autoFinishSeconds: normalizeAutoFinishSeconds(parsed?.autoFinishSeconds, DEFAULT_AUTO_FINISH_SECONDS),
-          autoLanguages: normalizeAutoLanguages(parsed?.autoLanguages, DEFAULT_AUTO_LANGUAGES),
-        }
-      } catch {
-        return defaults
-      }
-    }
-
-    function persistSettings(autoFinishSeconds, autoLanguages) {
-      try {
-        if (typeof localStorage === 'undefined') return
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ autoFinishSeconds, autoLanguages }))
-      } catch {
-        // Browser storage can be unavailable in private or locked-down windows.
-      }
+      return languages.length > 0 ? languages : [...fallback]
     }
 
     function prepBusy(preparation) {
@@ -714,7 +684,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       @media (prefers-reduced-motion: reduce) { .tv-pulse, .tv-spinner { animation: none; } .tv-pulse { opacity: 1; } }
     `
 
-    function TinyASRVoice({ inputActions, locked, onActiveChange, speech, t }) {
+    function TinyASRVoice({ inputActions, locked, onActiveChange, speech, t, voiceController }) {
       const tr = typeof t === 'function' ? t : fallbackTranslate
       const [catalog, setCatalog] = useState(null)
       const [catalogError, setCatalogError] = useState('')
@@ -728,13 +698,12 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const [liveText, setLiveText] = useState('')
       const [liveLanguage, setLiveLanguage] = useState('en')
       const [liveProbability, setLiveProbability] = useState(0)
-      const storedSettingsRef = useRef(undefined)
-      if (storedSettingsRef.current === undefined) storedSettingsRef.current = readStoredSettings()
-      const [autoFinishSeconds, setAutoFinishSeconds] = useState(storedSettingsRef.current.autoFinishSeconds)
-      const [autoLanguages, setAutoLanguages] = useState(storedSettingsRef.current.autoLanguages)
+      const [autoFinishSeconds, setAutoFinishSeconds] = useState(DEFAULT_AUTO_FINISH_SECONDS)
+      const [autoLanguages, setAutoLanguages] = useState([...DEFAULT_AUTO_LANGUAGES])
       const autoFinishSecondsRef = useRef(autoFinishSeconds)
       autoFinishSecondsRef.current = autoFinishSeconds
       const activeRef = useRef(undefined)
+      const finishAvailableRef = useRef(false)
       const generation = useRef(0)
       const finishRef = useRef(undefined)
       const polling = useRef(false)
@@ -748,6 +717,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
       const stopButtonRef = useRef(null)
       const recordAgainButtonRef = useRef(null)
       const livePanelRef = useRef(null)
+      finishAvailableRef.current = phase === 'recording' && activeRef.current !== undefined && !activeRef.current.finishing
 
       const refreshCatalog = useCallback(async () => {
         if (polling.current) return
@@ -781,7 +751,7 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         fetch('/tinyasr-voice/preferences', { credentials: 'same-origin' })
           .then((response) => response.ok ? response.json() : undefined)
           .then((preferences) => {
-            if (cancelled || !preferences || storedSettingsRef.current.exists) return
+            if (cancelled || !preferences) return
             if (typeof preferences.autoFinishSeconds === 'number') {
               setAutoFinishSeconds(normalizeAutoFinishSeconds(preferences.autoFinishSeconds))
             }
@@ -792,6 +762,21 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           .catch(() => { /* Defaults above remain usable if the local Host is unavailable. */ })
         return () => { cancelled = true }
       }, [])
+
+      useEffect(() => {
+        if (!voiceController) return undefined
+        const finish = () => {
+          if (finishAvailableRef.current) void finishRef.current?.()
+        }
+        voiceController.finish = finish
+        voiceController.available = () => finishAvailableRef.current
+        return () => {
+          if (voiceController.finish === finish) {
+            voiceController.finish = undefined
+            voiceController.available = () => false
+          }
+        }
+      }, [voiceController])
 
       const provider = catalog?.providers.find((item) => item.id === PROVIDER_ID)
       const preparatory = provider?.preparation
@@ -1229,13 +1214,37 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
         }
       }
 
+      async function savePreferencePatch(patch, rollback) {
+        setLanguageSaving(true)
+        try {
+          const response = await fetch('/tinyasr-voice/preferences', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(patch),
+            credentials: 'same-origin',
+          })
+          const preferences = await readStreamJson(response, tr)
+          if (typeof preferences.autoFinishSeconds === 'number') {
+            setAutoFinishSeconds(normalizeAutoFinishSeconds(preferences.autoFinishSeconds))
+          }
+          if (Array.isArray(preferences.autoLanguages)) {
+            setAutoLanguages(normalizeAutoLanguages(preferences.autoLanguages))
+          }
+        } catch (error) {
+          rollback?.()
+          setSetupError(tr('settingsSaveFailed', { message: errorText(error) }))
+        } finally {
+          setLanguageSaving(false)
+        }
+      }
+
       function changeAutoFinish(event) {
         if (event.target.value === '') return
-        const next = normalizeAutoFinishSeconds(event.target.value, autoFinishSeconds)
+        const previous = autoFinishSeconds
+        const next = normalizeAutoFinishSeconds(event.target.value, previous)
         setSetupError('')
         setAutoFinishSeconds(next)
-        storedSettingsRef.current.exists = true
-        persistSettings(next, autoLanguages)
+        void savePreferencePatch({ autoFinishSeconds: next }, () => setAutoFinishSeconds(previous))
       }
 
       function toggleAutoLanguage(code) {
@@ -1245,16 +1254,12 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
           setSetupError(tr('selectAtLeastOneLanguage'))
           return
         }
-        if (!selected && autoLanguages.length >= MAX_AUTO_LANGUAGES) {
-          setSetupError(tr('tooManyAutoLanguages', { max: MAX_AUTO_LANGUAGES }))
-          return
-        }
+        const previous = autoLanguages
         const next = selected
-          ? autoLanguages.filter((item) => item !== code)
-          : [...autoLanguages, code]
+          ? previous.filter((item) => item !== code)
+          : [...previous, code]
         setAutoLanguages(next)
-        storedSettingsRef.current.exists = true
-        persistSettings(autoFinishSeconds, next)
+        void savePreferencePatch({ autoLanguages: next }, () => setAutoLanguages(previous))
       }
 
       async function retryPrepare() {
@@ -1398,8 +1403,9 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
                           onChange: () => toggleAutoLanguage(code),
                         }),
                         h('span', null, LANGUAGE_NAMES[code] || code)))),
-                    h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesHint', { max: MAX_AUTO_LANGUAGES })))
-                : h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesOnlyAuto')))))
+                    h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesHint')))
+                : h('span', { className: 'tv-settings-hint' }, tr('autoLanguagesOnlyAuto')),
+              h('span', { className: 'tv-settings-hint' }, tr('shortcutHint')))))
       }
 
       const statusText = phase === 'requesting'
@@ -1483,16 +1489,29 @@ registerProcessor('tinyasr-capture', TvCaptureProcessor)
     }
 
     return {
-      inject: ['remote', 'slots', 'locale'],
+      inject: ['remote', 'slots', 'locale', 'shortcuts'],
       apply(ctx) {
-        ctx.inject(['remote', 'remote:speech', 'slots', 'locale'], (scope) => {
+        ctx.inject(['remote', 'remote:speech', 'slots', 'locale', 'shortcuts'], (scope) => {
           scope.effect(() => scope.locale.register(NS, 'en', STRINGS))
           const speech = scope.remote.speech
+          const t = scope.locale.bind(NS)
+          const voiceController = { finish: undefined, available: () => false }
+          scope.effect(() => scope.shortcuts.register({
+            id: 'tinyasr.finish',
+            label: () => t('finishShortcutLabel'),
+            aliases: ['tinyasr', 'speech to text', 'finish dictation', 'stop dictation', 'voice input'],
+            defaults: {},
+            regions: ['page', 'editable', 'terminal'],
+            modals: [],
+            resolve: () => voiceController.available()
+              ? { status: 'handled', run: () => voiceController.finish?.() }
+              : { status: 'pass' },
+          }))
           scope.slots.inject('conversation.input.activity', () => scope.slots.register({
             name: 'conversation.input.activity',
             priority: -10,
             locale: NS,
-            inject: () => ({ speech }),
+            inject: () => ({ speech, voiceController }),
           }, TinyASRVoice))
         })
       },

@@ -24,6 +24,11 @@ Bundled runtime SHA-256 values:
 
 Voice activity detection uses Silero VAD (MIT), shipped inside the TinyASR runtime and model repository.
 
+## Schemastery
+
+The Host plugin uses `@deepseek-ai/schemastery` (MIT) for its DSH Config schema and volatile settings fields.
+It is installed as a normal npm dependency of this package; see the package's own `LICENSE` for its full terms.
+
 ## Whisper.cpp sample audio (testing only)
 
 `scripts` can use `samples/jfk.wav` from https://github.com/ggerganov/whisper.cpp for local verification. It is not

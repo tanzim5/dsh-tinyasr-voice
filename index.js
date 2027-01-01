@@ -1,14 +1,32 @@
 /** Local TinyASR speech-to-text provider and loopback streaming channel for DeepSeek Harness. */
 import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import z from '@deepseek-ai/schemastery'
 import { ArtifactStore, MODEL_ORIGINS, PINNED_LANGUAGES, SUPPORTED_LANGUAGES, normalizeLanguage } from './src/downloads.js'
-import { MAX_AUTO_LANGUAGES, TinyASRWorker } from './src/recognizer.js'
+import { TinyASRWorker } from './src/recognizer.js'
 
 export const name = 'tinyasr-voice'
 export const inject = ['speechToText']
 
 const MAX_JSON_BYTES = 64 * 1024
 const MAX_PUSH_BYTES = 1024 * 1024
+
+export const Config = z.object({
+  providerId: z.string().default('tinyasr-local'),
+  dataRoot: z.string().required(),
+  language: z.string().default('en'),
+  pinnedLanguages: z.array(z.string()).default([...PINNED_LANGUAGES]),
+  autoLanguages: z.array(z.string()).default([...PINNED_LANGUAGES]).volatile(),
+  autoDetect: z.boolean().default(true),
+  modelOrigins: z.array(z.string()).default([...MODEL_ORIGINS]),
+  prepareTimeoutMs: z.natural().min(1).default(15 * 60_000),
+  inferenceTimeoutMs: z.natural().min(1).default(180_000),
+  idleTimeoutMs: z.natural().min(0).default(15_000),
+  maxPending: z.natural().min(1).default(4),
+  maxStreamSeconds: z.natural().min(1).default(120),
+  segmentPauseMs: z.natural().min(250).max(60_000).default(1500),
+  autoFinishSeconds: z.natural().min(0).max(120).default(10).volatile(),
+})
 
 function normalizeAutoFinishSeconds(value) {
   const seconds = Number(value)
@@ -17,22 +35,36 @@ function normalizeAutoFinishSeconds(value) {
   return Math.max(2, Math.min(120, Math.round(seconds)))
 }
 
+function configValue(value) {
+  return value && (typeof value === 'object' || typeof value === 'function') && typeof value.get === 'function'
+    ? value.get()
+    : value
+}
+
+function normalizeAutoLanguages(value, fallback = PINNED_LANGUAGES) {
+  if (!Array.isArray(value)) return [...fallback]
+  const languages = [...new Set(value)].filter((code) => typeof code === 'string' && SUPPORTED_LANGUAGES.includes(code))
+  return languages.length > 0 ? languages : [...fallback]
+}
+
 function resolveConfig(raw) {
   if (typeof raw.dataRoot !== 'string' || raw.dataRoot.length === 0 || !isAbsolute(raw.dataRoot)) {
     throw new Error('TinyASR dataRoot must be an absolute directory path')
   }
-  const origins = raw.modelOrigins ?? MODEL_ORIGINS
+  const origins = configValue(raw.modelOrigins) ?? MODEL_ORIGINS
   if (!Array.isArray(origins) || origins.length === 0) throw new Error('TinyASR modelOrigins must list at least one origin')
   for (const origin of origins) new URL(origin)
-  const pinned = Array.isArray(raw.pinnedLanguages) && raw.pinnedLanguages.length > 0 ? raw.pinnedLanguages : PINNED_LANGUAGES
+  const pinnedSource = configValue(raw.pinnedLanguages)
+  const pinned = Array.isArray(pinnedSource) && pinnedSource.length > 0 ? pinnedSource : PINNED_LANGUAGES
   for (const language of pinned) {
     if (!SUPPORTED_LANGUAGES.includes(language)) throw new Error(`TinyASR pinnedLanguages contains an unsupported language: ${language}`)
   }
-  return {
+  const pinnedList = [...new Set(pinned)]
+  const resolved = {
     providerId: typeof raw.providerId === 'string' && raw.providerId.length > 0 ? raw.providerId : 'tinyasr-local',
     dataRoot: raw.dataRoot,
     language: normalizeLanguage(raw.language, 'en'),
-    pinnedLanguages: [...new Set(pinned)],
+    pinnedLanguages: pinnedList,
     autoDetect: raw.autoDetect !== false,
     modelOrigins: origins,
     prepareTimeoutMs: raw.prepareTimeoutMs ?? 15 * 60_000,
@@ -41,10 +73,20 @@ function resolveConfig(raw) {
     maxPending: raw.maxPending ?? 4,
     maxStreamSeconds: raw.maxStreamSeconds ?? 120,
     segmentPauseMs: raw.segmentPauseMs ?? 1500,
-    autoFinishSeconds: normalizeAutoFinishSeconds(raw.autoFinishSeconds ?? 10),
     wasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr.wasm', import.meta.url)),
     relaxedWasmPath: fileURLToPath(new URL('./vendor/tinyasr/tinyasr-relaxed.wasm', import.meta.url)),
   }
+  Object.defineProperties(resolved, {
+    autoFinishSeconds: {
+      enumerable: true,
+      get: () => normalizeAutoFinishSeconds(configValue(raw.autoFinishSeconds) ?? 10),
+    },
+    autoLanguages: {
+      enumerable: true,
+      get: () => normalizeAutoLanguages(configValue(raw.autoLanguages), pinnedList),
+    },
+  })
+  return resolved
 }
 
 function sendJson(response, status, value) {
@@ -91,19 +133,50 @@ function handleRouteError(response, error) {
   sendJson(response, status, { error: message })
 }
 
-function registerStreaming(ctx, worker, config) {
+function registerStreaming(ctx, worker, config, entryId) {
   ctx.inject(['webServer'], (scope) => {
     scope.effect(() => scope.webServer.register({
       kind: 'exact',
       path: '/tinyasr-voice/preferences',
       handler: async (request, response, peer) => {
         try {
-          if (request.method !== 'GET') throw httpError(405, 'Method not allowed')
           if (!peer) throw httpError(401, 'Authentication required')
+          if (request.method === 'GET') {
+            sendJson(response, 200, {
+              autoFinishSeconds: config.autoFinishSeconds,
+              autoLanguages: config.autoLanguages,
+              maxDurationSeconds: config.maxStreamSeconds,
+            })
+            return
+          }
+          if (request.method !== 'POST') throw httpError(405, 'Method not allowed')
+          const body = await readJson(request)
+          const patch = {}
+          if (body.autoFinishSeconds !== undefined) {
+            const seconds = body.autoFinishSeconds
+            if (!Number.isInteger(seconds) || !(seconds === 0 || (seconds >= 2 && seconds <= 120))) {
+              throw httpError(400, 'TinyASR autoFinishSeconds must be 0 or an integer from 2 to 120')
+            }
+            patch.autoFinishSeconds = seconds
+          }
+          if (body.autoLanguages !== undefined) {
+            if (!Array.isArray(body.autoLanguages)) throw httpError(400, 'TinyASR autoLanguages must be an array')
+            const languages = [...new Set(body.autoLanguages)]
+            if (languages.length === 0) throw httpError(400, 'TinyASR autoLanguages must contain at least one language')
+            for (const language of languages) {
+              if (typeof language !== 'string' || !SUPPORTED_LANGUAGES.includes(language)) {
+                throw httpError(400, `TinyASR autoLanguages contains an unsupported language: ${String(language)}`)
+              }
+            }
+            patch.autoLanguages = languages
+          }
+          if (Object.keys(patch).length === 0) throw httpError(400, 'No TinyASR preferences were supplied')
+          const settings = ctx.get('settings')
+          if (!entryId || !settings) throw httpError(503, 'TinyASR settings cannot be saved in this DSH profile')
+          await settings.update(entryId, patch)
           sendJson(response, 200, {
             autoFinishSeconds: config.autoFinishSeconds,
-            autoLanguages: config.pinnedLanguages,
-            maxAutoLanguages: MAX_AUTO_LANGUAGES,
+            autoLanguages: config.autoLanguages,
             maxDurationSeconds: config.maxStreamSeconds,
           })
         } catch (error) {
@@ -204,6 +277,7 @@ function registerStreaming(ctx, worker, config) {
  */
 export function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
+  const entryId = ctx.fiber?.entry?.options?.id
   const store = new ArtifactStore(config.dataRoot, {
     origins: config.modelOrigins,
     pinnedLanguages: config.pinnedLanguages,
@@ -235,5 +309,5 @@ export function apply(ctx, rawConfig = {}) {
       await removing
     }
   })
-  registerStreaming(ctx, worker, config)
+  registerStreaming(ctx, worker, config, entryId)
 }

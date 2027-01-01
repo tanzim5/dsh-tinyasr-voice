@@ -16,12 +16,12 @@ const { window } = dom
 for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'KeyboardEvent', 'DOMException', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true })
 }
-Object.defineProperty(globalThis, 'localStorage', { value: window.localStorage, configurable: true, writable: true })
 
 let lastAudioContext
 let lastWorkletNode
 let mediaConstraints
 let mediaStopped = false
+let shortcutCommands = []
 const fakeStream = {
   getTracks() {
     return [{
@@ -107,6 +107,7 @@ let effectDisposers = []
 function applyClient(speech) {
   for (const dispose of effectDisposers.splice(0)) dispose()
   registration = undefined
+  shortcutCommands = []
   const scope = {
     remote: { speech },
     locale,
@@ -117,6 +118,12 @@ function applyClient(speech) {
     slots: {
       inject(_name, callback) { return callback() },
       register(options, Component) { registration = { options, Component }; return () => undefined },
+    },
+    shortcuts: {
+      register(command) {
+        shortcutCommands.push(command)
+        return () => { shortcutCommands = shortcutCommands.filter((item) => item !== command) }
+      },
     },
   }
   clientModule.apply({ inject(_deps, callback) { callback(scope) } })
@@ -149,6 +156,11 @@ function makeFixture(options = {}) {
     startedLanguage: undefined,
     startLanguages: undefined,
     preferencesCalls: 0,
+    preferenceSaves: [],
+    preferences: {
+      autoFinishSeconds: options.autoFinishSeconds ?? 10,
+      autoLanguages: options.autoLanguages ?? ['en', 'bn'],
+    },
     insertedText: undefined,
   }
   const calls = []
@@ -191,12 +203,12 @@ function makeFixture(options = {}) {
     calls.push(['fetch', parsed.pathname, init.method ?? 'GET'])
     if (parsed.pathname === '/tinyasr-voice/preferences') {
       state.preferencesCalls++
-      return respond(200, {
-        autoFinishSeconds: 10,
-        autoLanguages: ['en', 'bn'],
-        maxAutoLanguages: 8,
-        maxDurationSeconds: state.maxDurationSeconds,
-      })
+      if ((init.method ?? 'GET') === 'POST') {
+        const patch = JSON.parse(String(init.body))
+        state.preferenceSaves.push(patch)
+        Object.assign(state.preferences, patch)
+      }
+      return respond(200, { ...state.preferences, maxDurationSeconds: state.maxDurationSeconds })
     }
     if (parsed.pathname === '/tinyasr-voice/stream/start') {
       state.streamStartCalls++
@@ -256,6 +268,7 @@ async function mountFixture(fixture, insertResults = [true]) {
   container.id = `root-${++rootCounter}`
   window.document.body.appendChild(container)
   const rootApi = createRoot(container)
+  const injected = mountedRegistration.options.inject()
   const props = {
     inputActions: {
       captureInsertion() { return { anchor: 1 } },
@@ -270,7 +283,8 @@ async function mountFixture(fixture, insertResults = [true]) {
     },
     locked: false,
     onActiveChange(active) { fixture.calls.push(['active', active]) },
-    speech: fixture.speech,
+    speech: injected.speech,
+    voiceController: injected.voiceController,
     t: locale.bind('tinyasr-voice'),
   }
   await React.act(async () => { rootApi.render(React.createElement(mountedRegistration.Component, props)) })
@@ -304,7 +318,6 @@ async function setInputValue(input, value) {
 }
 
 async function mainFlow() {
-  window.localStorage.clear()
   const fixture = makeFixture()
   const view = await mountFixture(fixture)
   const { container, unmount } = view
@@ -359,8 +372,10 @@ async function mainFlow() {
     bengaliCheck.click()
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
-  const storedSelection = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
-  assert(JSON.stringify(storedSelection.autoLanguages) === JSON.stringify(['en']), `Auto language selection was not saved: ${JSON.stringify(storedSelection)}`)
+  await settle(20)
+  assert(JSON.stringify(state.preferences.autoLanguages) === JSON.stringify(['en']), `Auto language selection was not sent to the Host: ${JSON.stringify(state.preferences)}`)
+  assert(state.preferenceSaves.some((patch) => JSON.stringify(patch.autoLanguages) === JSON.stringify(['en'])), 'Auto language POST missing')
+  assert(container.querySelector('.tv-settings')?.textContent.includes('Keyboard shortcuts'), 'shortcut configuration hint missing from settings')
   const closeAuto = container.querySelector('button[aria-label="Close TinyASR language settings"]')
   await React.act(async () => { closeAuto.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle(20)
@@ -427,7 +442,6 @@ async function mainFlow() {
 }
 
 async function catalogFlow() {
-  window.localStorage.clear()
   const fixture = makeFixture({ catalogFails: 1, catalogDelayMs: 60 })
   const view = await mountFixture(fixture)
   const { container, unmount } = view
@@ -450,7 +464,6 @@ async function catalogFlow() {
 }
 
 async function preparationFailureFlow() {
-  window.localStorage.clear()
   let failPrepare = true
   const fixture = makeFixture({
     initialPhase: 'standby',
@@ -498,7 +511,6 @@ async function preparationFailureFlow() {
 }
 
 async function conflictAndTimerFlow() {
-  window.localStorage.clear()
   const fixture = makeFixture({ initialPhase: 'ready', maxDurationSeconds: 5, finalText: 'Keep me' })
   const view = await mountFixture(fixture, [false, false, true])
   const { container, unmount } = view
@@ -546,7 +558,6 @@ async function conflictAndTimerFlow() {
 }
 
 async function settingsFlow() {
-  window.localStorage.clear()
   const fixture = makeFixture({ initialPhase: 'ready' })
   const view = await mountFixture(fixture)
   const { container, unmount } = view
@@ -557,21 +568,20 @@ async function settingsFlow() {
   let timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
   assert(timeoutInput && timeoutInput.value === '10', `default auto-finish setting wrong: ${timeoutInput?.value}`)
   await setInputValue(timeoutInput, '5')
-  let stored = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
-  assert(stored.autoFinishSeconds === 5, `auto-finish seconds were not saved: ${JSON.stringify(stored)}`)
+  await settle(20)
+  assert(fixture.state.preferences.autoFinishSeconds === 5, `auto-finish seconds were not saved: ${JSON.stringify(fixture.state.preferences)}`)
   timeoutInput = container.querySelector('input[aria-label="Auto-finish after silence"]')
   await setInputValue(timeoutInput, '0')
-  stored = JSON.parse(window.localStorage.getItem('dsh-tinyasr-voice.settings.v1'))
-  assert(stored.autoFinishSeconds === 0, `auto-finish off setting was not saved: ${JSON.stringify(stored)}`)
+  await settle(20)
+  assert(fixture.state.preferences.autoFinishSeconds === 0, `auto-finish off setting was not saved: ${JSON.stringify(fixture.state.preferences)}`)
   assert(fixture.state.preferencesCalls >= 1, 'Host preference defaults were not requested')
-  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 10, savedSeconds: 5, off: 0, autoLanguageCount: stored.autoLanguages.length }))
+  assert(fixture.state.preferenceSaves.length === 2, `settings POST count is wrong: ${JSON.stringify(fixture.state.preferenceSaves)}`)
+  console.log('SETTINGS:', JSON.stringify({ defaultSeconds: 10, savedSeconds: 5, off: 0, autoLanguageCount: fixture.state.preferences.autoLanguages.length }))
   await unmount()
 }
 
 async function autoFinishFlow() {
-  window.localStorage.clear()
-  window.localStorage.setItem('dsh-tinyasr-voice.settings.v1', JSON.stringify({ autoFinishSeconds: 2, autoLanguages: ['en', 'bn'] }))
-  const fixture = makeFixture({ initialPhase: 'ready', finalText: 'Inserted automatically after silence.' })
+  const fixture = makeFixture({ initialPhase: 'ready', finalText: 'Inserted automatically after silence.', autoFinishSeconds: 2 })
   const view = await mountFixture(fixture)
   const { container, unmount } = view
   await settle(30)
@@ -596,11 +606,45 @@ async function autoFinishFlow() {
   await unmount()
 }
 
+async function shortcutFlow() {
+  const fixture = makeFixture({ initialPhase: 'ready', finalText: 'Finished by shortcut.' })
+  const view = await mountFixture(fixture)
+  const { container, unmount } = view
+  await settle(30)
+  assert(shortcutCommands.length === 1, `expected one TinyASR shortcut command: ${shortcutCommands.length}`)
+  const command = shortcutCommands[0]
+  assert(command.id === 'tinyasr.finish', `unexpected shortcut id: ${command.id}`)
+  assert(command.label() === 'Finish TinyASR dictation', `shortcut label wrong: ${command.label()}`)
+  assert(Object.keys(command.defaults).length === 0, 'finish shortcut must have no default binding')
+  assert(JSON.stringify(command.regions) === JSON.stringify(['page', 'editable', 'terminal']), 'finish shortcut regions are restricted')
+  assert(command.resolve({ region: 'page', modal: null, target: null }).status === 'pass', 'idle shortcut must pass through')
+  const mic = container.querySelector('button[aria-label^="Dictate locally with TinyASR"]')
+  await React.act(async () => {
+    mic.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  })
+  await settle(10)
+  const resolution = command.resolve({ region: 'page', modal: null, target: null })
+  assert(resolution.status === 'handled', `recording shortcut must handle the key: ${JSON.stringify(resolution)}`)
+  await React.act(async () => {
+    resolution.run()
+    await new Promise((resolve) => setTimeout(resolve, 140))
+  })
+  await settle(30)
+  assert(fixture.state.finishCalls === 1, `shortcut did not finish the recording: ${fixture.state.finishCalls}`)
+  assert(fixture.state.insertedText === fixture.state.finalText, `shortcut did not insert the final text: ${fixture.state.insertedText}`)
+  assert(container.querySelector('.tv-idle'), 'shortcut finish did not return to idle')
+  assert(command.resolve({ region: 'page', modal: null, target: null }).status === 'pass', 'shortcut must pass through after recording')
+  console.log('SHORTCUT:', JSON.stringify({ id: command.id, defaultBinding: false, finished: true, inserted: true }))
+  await unmount()
+}
+
 await mainFlow()
 await catalogFlow()
 await preparationFailureFlow()
 await conflictAndTimerFlow()
 await settingsFlow()
 await autoFinishFlow()
+await shortcutFlow()
 for (const dispose of effectDisposers.splice(0)) dispose()
 console.log('ALL CLIENT FLOWS PASSED')

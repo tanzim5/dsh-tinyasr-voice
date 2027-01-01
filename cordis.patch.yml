@@ -16,6 +16,9 @@
         pinnedLanguages:
           - en
           - bn
+        autoLanguages:
+          - en
+          - bn
         autoDetect: true
         segmentPauseMs: 1500
         autoFinishSeconds: 10

@@ -9,7 +9,7 @@ composer microphone with:
   text appears in a floating live-transcript panel above the composer while you speak; Stop commits the final
   transcript to the draft as one editable insertion. No audio leaves the machine.
 - **Multilingual Auto mode**: TinyLID (the spoken-language identifier included in TinyASR's WASM) chooses between
-  the languages selected in the TinyASR settings panel (English and Bangla by default, up to eight). Pause for
+  the languages selected in the TinyASR settings panel (English and Bangla by default, with no fixed pack limit). Pause for
   about **1.5 seconds** after a sentence and the next sentence starts with a fresh language check: previous
   sentences are kept, and only the current sentence segment is replayed if its language changes. Explicit
   language selection skips TinyLID and restricts recognition to that one pack.
@@ -17,6 +17,10 @@ composer microphone with:
   10 seconds; 0 disables it), the client finishes the stream and inserts the final transcript automatically.
   Recording and streaming survive app switches, so you can leave another program focused and come back to the
   inserted text. This is independent of the 1.5 s sentence-pause language switch.
+- **Configurable finish shortcut**: the client registers a `Finish TinyASR dictation` command with DSH's native
+  keyboard-shortcuts service. It has **no default binding**; assign any combination DSH supports in
+  **Settings → Keyboard shortcuts**. While recording, the shortcut finishes the stream and performs the same
+  insertion as Stop. The Stop button remains available.
 - **Recording that survives app switches**: DSH's stock control cancels capture on `window.blur` and when the page
   becomes hidden. This control deliberately has no blur/visibility cancellation listener; switching to another
   program does not stop the microphone or the live stream.
@@ -27,8 +31,8 @@ composer microphone with:
   preview text, and the Host keeps audio only for the current sentence segment.
 - **Composer polish**: `AUTO`/`EN`/`BN` language chip, live detection confidence, 2:00 maximum with a final
   10-second auto-stop countdown, visible readiness glyph, retryable download/catalog errors, wrapped error
-  messages, keyboard focus transfer across state changes, a settings panel for Auto languages and auto-finish,
-  and all visible copy routed through DSH's client locale service (`tinyasr-voice` namespace).
+  messages, keyboard focus transfer across state changes, a settings panel for Auto languages, auto-finish and
+  shortcut guidance, and all visible copy routed through DSH's client locale service (`tinyasr-voice` namespace).
 
 ## Requirements
 
@@ -66,12 +70,15 @@ The package name is `@tanzim5/dsh-tinyasr-voice`. Versions before 0.2.0 were loc
 3. Speak. The live-transcript panel above the composer updates as TinyASR commits/partial-decodes words. Switch to
    another program if you need to; capture keeps running. The panel header shows the active language and TinyLID
    confidence.
-4. Return to DSH and click **Stop**, or leave the configured silence window to auto-finish. The Host finishes
-   the session and inserts the final transcript into the composer draft at the cursor where recording began.
-   Review/edit it and send normally; the plugin never submits.
+4. Return to DSH and click **Stop**, press your configured finish shortcut, or leave the configured silence
+   window to auto-finish. The Host finishes the session and inserts the final transcript into the composer
+   draft at the cursor where recording began. Review/edit it and send normally; the plugin never submits.
 5. Click the **language chip** to open TinyASR settings. Choose **Auto (multilingual)**, English, বাংলা, or any
    other TinyASR language. In Auto, tick the languages TinyASR may recognize and set **Auto-finish after
    silence** in seconds (0 turns it off). The chip shows `AUTO`, `EN`, `BN`, etc.
+6. To finish from the keyboard, open **DSH Settings → Keyboard shortcuts**, find **Finish TinyASR dictation**,
+   and record any supported combination. No default shortcut is assigned. The TinyASR settings panel shows the
+   same hint.
 
 The live preview is not written into the draft until Stop or auto-finish; this keeps the draft stable and lets
 TinyASR's full-context second pass correct partial words. The final insertion is one undoable edit in the
@@ -83,11 +90,12 @@ warns during the final ten seconds, even when another program has focus.
 
 ### Pause-separated multilingual sentences
 
-Auto mode uses the languages ticked in its settings panel. English and Bangla are selected by default; tick up to
-eight languages in total. Selected packs that are not cached yet are downloaded, verified and cached under
-`<DSH_HOME>/speech-to-text/tinyasr/models` on the first recording that needs them. Untick a language to keep it
-out of Auto while retaining its cached files. The machine-wide defaults remain the Host's `pinnedLanguages`
-(English and Bangla in the bundled patch).
+Auto mode uses the languages ticked in its settings panel. English and Bangla are selected by default; tick any
+number of languages DSH supports. Selected packs that are not cached yet are downloaded, verified and cached
+under `<DSH_HOME>/speech-to-text/tinyasr/models` on the first recording that needs them. Untick a language to
+keep it out of Auto while retaining its cached files. The machine-wide defaults remain the Host's
+`pinnedLanguages` (English and Bangla in the bundled patch). The ticked list is saved in the DSH profile entry
+`speech-to-text-tinyasr`; it is not browser-local storage.
 
 Speak a sentence, then leave about 1.5 seconds of silence before the next sentence. After that pause the finished
 sentence is finalized and its session, audio and recognition state are released; the next sentence begins with a
@@ -100,8 +108,10 @@ checks at about 1.5, 2.5, 5, 10 and 20 seconds of segment speech; a confident ch
 segment in the new pack. Pausing after each sentence gives the most deterministic result. The pause threshold is
 the Host plugin's `segmentPauseMs` setting (default `1500`). This is separate from **Auto-finish after silence**:
 the sentence pause switches language and continues listening; the auto-finish timer (default 10 s) stops the
-recording and inserts the transcript. The auto-finish setting is saved in this browser's local storage; the Host
-config value is the default for a fresh browser profile.
+recording and inserts the transcript. The auto-finish value and the Auto language list are volatile fields of
+the DSH profile entry `speech-to-text-tinyasr`: changing them in TinyASR settings updates that profile config in
+place without restarting the provider. The keyboard-shortcut binding itself belongs to DSH's own
+shortcut service, which stores per-device overrides using DSH's normal keyboard-shortcut persistence.
 
 ## Languages and models
 
@@ -138,9 +148,11 @@ INT4 kernels) and falls back to `vendor/tinyasr/tinyasr.wasm` if the runtime rej
   `POST /tinyasr-voice/stream/start`, `/push?id=...`, `/finish?id=...`, and `/cancel?id=...`. Audio is posted as
   binary little-endian float32 PCM chunks (16 kHz mono), ~10 KiB per 160 ms batch. Each session is owned by the
   authenticated peer and expires automatically; request body size and total audio duration are bounded.
-  `/stream/start` accepts the Auto language selection, and `GET /tinyasr-voice/preferences` supplies the
-  default auto-finish timeout and language selection to the browser. Both require the same authenticated
-  same-origin peer as the streaming routes.
+  `/stream/start` accepts the Auto language selection, `GET /tinyasr-voice/preferences` supplies the current
+  Auto languages and auto-finish timeout, and `POST /tinyasr-voice/preferences` validates and saves them through
+  DSH's `settings.update`. The Host fields `autoLanguages` and `autoFinishSeconds` are declared `.volatile()` in
+  the plugin's Config, so the profile write updates them in place without restarting the provider. All routes
+  require the same authenticated same-origin peer as the streaming routes.
 - **TinyASR live session**: `tinyasr_session_new(..., clock, beam=1, low_cpu=1)` with `tinyasr_session_push`
   events (`commit`, `partial`, `replace`). The real WASM monotonic clock lets TinyASR throttle full-context
   re-decodes to keep up; streaming text is greedy and final/full-context passes use the configured beam.
@@ -181,17 +193,19 @@ pack is roughly 28–38 MiB.
 
 ## Integration details
 
-The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.3.0). Its patch:
+The bundle is `@tanzim5/dsh-tinyasr-voice` (version 0.4.0). Its patch:
 
 1. overrides the `speech-to-text` selection to `defaultProvider: tinyasr-local`, language `auto`, and puts
    `tinyasr-local` first in `autoOrder`;
 2. inserts the `speech-to-text-tinyasr` Host row with `dataRoot: dshHomePath('speech-to-text', 'tinyasr')`,
-   `pinnedLanguages: [en, bn]`, `autoDetect: true`, `segmentPauseMs: 1500`, `autoFinishSeconds: 10`, and
-   `idleTimeoutMs: 15000`.
+   `pinnedLanguages: [en, bn]`, `autoLanguages: [en, bn]`, `autoDetect: true`, `segmentPauseMs: 1500`,
+   `autoFinishSeconds: 10`, and `idleTimeoutMs: 15000`.
 
 The Host provider registers id `tinyasr-local` and lists `auto` plus all supported language codes. It runs
 TinyASR's official WASM in a Node `worker_threads` worker; it does not invoke Python, a compiler, a cloud API, or
-DeepSeek's ASR endpoint. The client entry injects `remote`, `slots`, and `locale`, mounts the speech Remote,
+DeepSeek's ASR endpoint. The Host Config uses `@deepseek-ai/schemastery` (one runtime dependency) for schema
+validation and volatile-field projection. The client entry injects `remote`, `slots`, `locale`, and `shortcuts`;
+it mounts the speech Remote, registers the `tinyasr.finish` command with DSH's shortcut service (defaults `{}`),
 registers in `conversation.input.activity` at priority `-10` with locale namespace `tinyasr-voice`, and requests
 microphone PCM through `AudioContext` + an inline `AudioWorklet` resampler. The stock client plugin stays loaded
 so its Remote contribution remains available and removing this bundle restores the stock microphone and removes
@@ -211,7 +225,8 @@ the streaming routes.
 
 - **Auto-finish works only while DSH is running and the page remains open.** There is no OS-wide global hotkey or
   background native helper. Leaving DSH in the background works, but closing the app or unloading the page
-  cancels capture instead of finishing it.
+  cancels capture instead of finishing it. The finish shortcut uses DSH's keyboard-shortcut service, so it
+  follows DSH's own platform/window focus rules and is not an OS-global hotkey.
 - **Transcript lands on Stop or auto-finish.** The live preview is a panel, not live typing into the draft; the
   final text is inserted into the DSH composer only and is not typed into other applications. Auto-finish waits
   for non-empty transcript text and then for that text to stop changing for the configured number of seconds.
@@ -223,11 +238,13 @@ the streaming routes.
   first second(s) of a sentence can be labeled with the previous language before a switch and replay. Earlier
   sentences are preserved. For reliable sentence-by-sentence mixed-language dictation, leave about 1.5 seconds of
   silence between languages.
-- **Auto languages are a per-browser selection, up to eight.** English and Bangla are selected by default even if
-  you only speak one of them; selected packs download on first use and Auto works offline afterwards. The
-  Auto-finish setting and the ticked Auto languages are saved in this browser's local storage; the Host config
-  supplies defaults for a fresh browser. The multi-select applies to composer streaming, not the legacy
-  whole-file `transcribe` fallback.
+- **Auto languages have no fixed count limit.** English and Bangla are selected by default even if you only speak
+  one of them; selected packs download on first use and Auto works offline afterwards. The Auto-finish value and
+  the ticked Auto languages are saved in the DSH profile entry `speech-to-text-tinyasr` via `settings.update`;
+  they are not stored in browser local storage. The keyboard-shortcut binding is owned by DSH's shortcut service
+  and follows its per-device persistence (Web origin storage or Desktop's `keybindings.json`), independently of
+  the profile config. The multi-select applies to composer streaming, not the legacy whole-file `transcribe`
+  fallback.
 - Recognition runs locally; accuracy varies by language/script and audio quality. The language menu combines every
   pack offered by the model repository; a row does not claim equal accuracy in every script or dialect. See the
   upstream model card for benchmark details.
@@ -252,12 +269,14 @@ the streaming routes.
   worker termination (details in the memory table above).
 - `node scripts/probe-provider.mjs` (whole-file DSH provider path) still transcribes JFK exactly (~1.35 s
   inference with relaxed SIMD) and `node scripts/probe-wasm.mjs` reproduces the raw WASM transcription.
-- The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all six flows: auto language chip and
+- The jsdom/React client suite (`scripts/dom-client-test.mjs`) passes all seven flows: auto language chip and
   streaming capture after blur/visibility changes, live panel text updates and final draft insertion with no WAV
   upload, catalog spinner/error/Retry, preparation failure during recording with wrapped error + Retry + Host
   cancel, visible 2:00/5-second timer and auto-stop warning, repeated draft-conflict re-announcement, saving
-  Auto-finish 5 s / off and the Auto-language ticks, and a 2 s auto-finish that stopped, inserted, and returned
-  to idle without a Stop click. The start request carried the selected Auto language list.
+  Auto-finish 5 s / off and the Auto-language ticks through `POST /tinyasr-voice/preferences`, a 2 s auto-finish
+  that stopped, inserted, and returned to idle without a Stop click, and a registered `tinyasr.finish` command
+  with no default binding that finished and inserted while recording. The start request carried the selected
+  Auto language list.
 - The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.3.0` installed from its pinned Git commit and
   the composer activity slot active at priority `-10` with the stock entry inactive. The live client module URL
   was read from a temporary probe, and that served bundle matched the local client bytes plus the loader's

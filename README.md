@@ -299,13 +299,12 @@ the streaming routes.
   key-value facet is unavailable. The same `tinyasr_voice` descriptor was also run against DSH 0.4.0-rc.2's real
   `JsonStorageBackend` in a temporary directory: it wrote `tinyasr_voice.json` with
   `tables.preferences.settings`, rejected a double-open, and read the saved values back after reopening.
-- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.4.0` installed from pinned Git commit
-  `3f0348004f7993ecc163e6d183c63f290ca96f7a`; the installed files matched the committed Git blobs, the Host
-  entry reported Config status `schema` with `@deepseek-ai/schemastery` installed, and the composer activity slot
-  was active at priority `-10` with the stock entry inactive. Both `/tinyasr-voice/preferences` and
-  `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. A live authenticated browser save was
-  not performed in this environment; persistence is covered by the Host tests and real-backend test above. All
-  temporary diagnostics and probe routes were removed (they return 404).
+- The final live DSH check showed `@tanzim5/dsh-tinyasr-voice@0.5.0` installed from pinned Git commit
+  `649356c3566594f328611b870fd9e711e51facee`; the installed files matched the committed Git blobs and the Host
+  Config schema reported `autoFinishSeconds` default `6` with no `maxStreamSeconds` field. Both
+  `/tinyasr-voice/preferences` and `/tinyasr-voice/stream/start` reject unauthenticated requests with 401. The
+  live settings panel was used to save the new default; DSH storage then contained `autoFinishSeconds: 6` and the
+  configured Auto languages. All temporary diagnostics and probe routes were removed (they return 404).
 - Live visual rendering and physical microphone/OS app-switch testing were not available in this session
   (computer-use access was denied and no audio input device was supplied). Please confirm the rendered live
   panel/toolbar and real microphone behavior once in DSH; the programmatic streaming and service tests above are

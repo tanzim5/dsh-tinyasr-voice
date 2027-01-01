@@ -1,8 +1,118 @@
 # TinyASR local voice for DeepSeek Harness
 
-Local, real-time dictation in the DSH message composer, backed by
-[TinyASR](https://github.com/dkaraush/tinyasr) and its official WebAssembly runtime. It replaces DSH's cloud-first
-composer microphone with:
+Local, real-time, **offline-after-first-download** dictation for the DSH message composer, backed by
+[TinyASR](https://github.com/dkaraush/tinyasr) and its official WebAssembly runtime. No cloud ASR; audio never leaves the machine.
+
+## Install in DSH
+
+Tested with **DSH Desktop 0.4.0-rc.2 on Windows x64** (the plugin declares `engines.dsh: ^0.4.0-rc.2`). You need a
+microphone with microphone permission; keep the bundled `@deepseek-ai/dsh-experimental-voice-input-bundle` enabled
+(it supplies the speech registry, authenticated browser speech API and fallback microphone UI).
+
+### From Discover (recommended)
+
+1. Open **Plugins** in DSH.
+2. Under **Experimental plugins**, enable **Custom plugin indexes**. This adds the **Discover** tab.
+3. Open **Discover → Add index source** and paste:
+
+   ```text
+   https://raw.githubusercontent.com/tanzim5/dsh-tinyasr-voice/main/index.json
+   ```
+
+4. Open **TinyASR local voice** and click **Install**.
+5. Refresh or reopen the DSH window if the composer still shows the old microphone.
+
+### Direct install
+
+In the DSH plugin manager, install the pinned v0.6.1 Git spec:
+
+```text
+git+https://github.com/tanzim5/dsh-tinyasr-voice.git#55c5472d4098f079fc1c3fe2ae5770f2671ed3c9
+```
+
+You can also add the Git repository as a custom index source: `git+https://github.com/tanzim5/dsh-tinyasr-voice.git`
+(the repository root contains the format-1 `index.json`).
+
+**First recording:** recognition itself is local, but the first use needs internet access to download the selected
+model packs from Hugging Face or HF-Mirror (SHA-256 verified). After that recognition works offline. The default set is
+about 72–74 MiB compressed; each additional language pack is roughly 28–38 MiB. Models are never bundled in the plugin
+package.
+
+## Screenshots
+
+**TinyASR settings** — 6-second default auto-finish, **Recording indicator** (`Voice waveform` / `Pulse dot` / `Hidden`),
+Auto-language multi-select and finish-shortcut hint.
+
+![TinyASR settings panel](docs/screenshots/tinyasr-settings.png)
+
+**Live recording UI** — glass live-transcript panel centered over the dictation row, five-bar voice waveform,
+elapsed-only timer and the pill-shaped **Stop** button. (Short silent test capture; no transcript inserted.)
+
+![TinyASR live recording UI](docs/screenshots/live-recording-waveform.png)
+
+**Finish shortcut** — DSH Settings → Keyboard shortcuts, filtered to TinyASR; no shortcut is bound by default.
+
+![TinyASR finish shortcut](docs/screenshots/finish-shortcut.png)
+
+**Discover listing** — TinyASR local voice 0.6.1 from the personal plugin index, marked Installed.
+
+![TinyASR in Discover](docs/screenshots/discover-listing.png)
+
+## Resource usage
+
+Measured on this **Windows x64** machine with DSH Desktop `0.4.0-rc.2` using the repository's standalone Node probes.
+These are practical ballparks, not a controlled benchmark across hardware. The memory probe measures a separate Node
+process (main thread + WASM worker), so the full DSH Desktop process will use more. Detailed probe tables are under
+[Streaming and memory details](#streaming-and-memory-details).
+
+### CPU
+
+TinyASR runs in a **single-threaded WASM worker**; it does not try to use every core. The useful measure is the
+real-time factor (wall seconds per second of audio; **below 1.0 is faster than real time**):
+
+| Stream | Measured real-time factor |
+| --- | ---: |
+| English (11 s clip) | **0.75–0.83×** |
+| Short Bangla (~3.2 s) | **~1.2–1.4×** |
+| Longer Bangla (~6.4 s) | **~1.2–1.3×** |
+| English → Bangla mixed (15.79 s) | **~0.88–1.03×** |
+| Bangla → English mixed (15.79 s) | **~0.88–1.03×** |
+
+A later run on the same machine measured 0.79× English, 1.34× short Bangla, 1.07× longer Bangla and 0.90–0.99× for
+the mixed streams. Expect variation with CPU load. Whole-file beam-4 fallback inference is much faster than real time.
+
+### RAM
+
+| Stage | Process RSS | WASM linear memory |
+| --- | ---: | ---: |
+| Process start | 50.0 MiB | — |
+| Cache checked, no worker | 65.8 MiB | — |
+| English stream finished | 227.5 MiB | 92.6 MiB |
+| English→Bangla stream finished (peak) | 283.2 MiB | 130.9 MiB |
+| After idle worker termination | 63.8 MiB | released |
+
+The worker and its WASM heap are released after **15 seconds idle** (`idleTimeoutMs`). Active memory is real model
+memory: roughly **~228 MiB RSS** for English and around **~283 MiB RSS** at the English→Bangla peak in the probe.
+In Auto mode only the current sentence's float32 audio is retained for possible language replay (roughly 64 KB/s,
+~3.8 MB/min of the current sentence); earlier sentences keep words only. Audio is never written to disk.
+
+### Storage
+
+| Item | Size |
+| --- | ---: |
+| Plugin package (packed) | **656.2 kB** |
+| Plugin unpacked (`npm pack` / installed folder) | **~2.0–2.06 MiB** |
+| First-run model cache: English + Bangla + TinyLID + Silero VAD + TinyPar | **72.3 MiB measured** (~74 MiB compressed estimate) |
+| Each additional language pack | **~28–38 MiB** |
+| Recorded audio written to disk | **0** (audio is never stored) |
+
+The measured default cache contains `en-ru-uk.tzf.gz` 31.85 MiB, dedicated `bn.tzf.gz` 34.17 MiB, TinyLID 3.7 MiB,
+Silero VAD 1.85 MiB and TinyPar 0.68 MiB under `<DSH_HOME>/speech-to-text/tinyasr`. Selected packs download on
+first use and stay cached until removed. Only one model pack is loaded at a time.
+
+## Features
+
+It replaces DSH's cloud-first composer microphone with:
 
 - **Real-time local streaming**: the microphone is resampled to 16 kHz mono float audio in an `AudioWorklet`,
   streamed to the DSH Host in ~160 ms batches, and decoded incrementally by TinyASR's live session API. Partial
@@ -47,32 +157,6 @@ composer microphone with:
   messages, keyboard focus transfer across state changes, a settings panel for Auto languages, auto-finish,
   recording-indicator style and shortcut guidance, and all visible copy routed through DSH's client locale
   service (`tinyasr-voice` namespace).
-
-## Requirements
-
-- DSH Desktop `0.4.0-rc.2` (declared as `^0.4.0-rc.2`).
-- The bundled `@deepseek-ai/dsh-experimental-voice-input-bundle` remains enabled. It supplies the
-  `speechToText` registry, the authenticated browser speech API, and the fallback microphone UI. This bundle
-  overrides the selected provider, shadows only its composer activity entry, and adds its own authenticated
-  loopback streaming routes.
-- Internet access on first use, to download the selected language packs plus TinyLID (3.9 MiB when Auto is used),
-  Silero VAD (1.9 MiB), and TinyPar (0.7 MiB) from Hugging Face or HF-Mirror. English is 33.4 MiB and dedicated
-  Bengali is 34.2 MiB; other packs are roughly 28–38 MiB. All are SHA-256 checked and cached under
-  `<DSH_HOME>/speech-to-text/tinyasr`; later runs are offline.
-- A microphone and microphone permission. Verified on Windows x64; the runtime is portable WebAssembly but other
-  platforms were not exercised.
-
-## Install
-
-DSH `0.4.0-rc.2` has no official central plugin store; Discover lists custom indexes that the user adds. This
-repository publishes a format-1 `index.json` at its root, pinned to an exact source commit:
-
-1. Open **Plugins** in DSH, enable **Custom plugin indexes** under **Experimental plugins**, and open **Discover**.
-2. Add this Git index URL: `git+https://github.com/tanzim5/dsh-tinyasr-voice.git`.
-3. Install **TinyASR local voice** from the listing, then refresh the DSH window if the old composer control is
-   still shown.
-
-The package name is `@tanzim5/dsh-tinyasr-voice`. Versions before 0.2.0 were local-only and not published.
 
 ## Use
 
